@@ -10,40 +10,61 @@ import { NAV, navAllowed, type NavChild, type NavItem } from "./nav";
 
 type Props = {
   user: { name: string; email: string; roleName: string; isAdmin: boolean; permissions: PermissionKey[] };
-  sync?: { label: string; ok: boolean };
+  counts?: { requests: number; actions: number };
   open: boolean;
   onClose: () => void;
   collapsed: boolean;
   onToggleCollapsed?: () => void;
 };
 
-/** Menu widths: open and folded to icons (the page content is padded by the same amounts). */
-export const MENU_W = 230, RAIL_W = 68;
+/** Menu widths: open, and folded to icons (the page content is padded by the same amounts). */
+export const MENU_W = 260, RAIL_W = 68;
 
-/** The small items under a menu item (Profit And Loss: All, TikTok, Shopee), joined to it by a thin tree line. The open one follows ?channel=. */
-function SubMenu({ children, open, onClose }: { children: NavChild[]; open: boolean; onClose: () => void }) {
-  const q = useSearchParams();
-  const channel = open ? (q.get("channel") ?? "") : null;
+/** The raised white pill that marks the screen you are on. */
+const PILL = "bg-surface text-ink font-semibold shadow-[0_1px_2px_rgba(16,17,20,0.06),0_0_0_1px_rgba(16,17,20,0.04)]";
+const IDLE = "text-ink-2 hover:bg-ink/[0.04] hover:text-ink";
+
+/** A small count beside a menu item, in a soft colour. */
+function Count({ n, tone }: { n: number; tone: "warm" | "good" }) {
+  if (!n) return null;
+  return <span className={cn("tnum ml-auto grid h-6 min-w-6 place-items-center rounded-lg px-1.5 text-[12px] font-semibold", tone === "warm" ? "bg-serious-soft text-serious" : "bg-good-soft text-good")}>{n > 99 ? "99+" : n}</span>;
+}
+
+/** Items hanging off a thin tree line, each joined by a small curve (as in Affiliate Management, or Profit And Loss → All, TikTok, Shopee). */
+function Tree({ children, testId }: { children: React.ReactNode[]; testId?: string }) {
   return (
-    <ul className="relative mt-0.5 mb-1 ml-[19px] space-y-px" data-testid="submenu">
-      <span aria-hidden className="absolute top-0 bottom-3.5 left-0 w-px bg-line-strong" />
-      {children.map((c) => {
-        const active = channel === c.channel;
-        return (
-          <li key={c.label} className="relative pl-3.5">
-            <span aria-hidden className="absolute top-0 left-0 h-[15px] w-2.5 rounded-bl-md border-b border-l border-line-strong" />
-            <Link href={c.href} onClick={onClose} aria-current={active ? "page" : undefined} data-testid={`submenu-${c.label.toLowerCase()}`}
-              className={cn("block rounded-md px-2.5 py-1 text-[13px] transition-colors", active ? "bg-surface font-medium text-ink shadow-[0_0_0_1px_var(--line),0_1px_2px_rgba(16,17,20,0.04)]" : "text-ink-3 hover:bg-ink/[0.04] hover:text-ink")}>
-              {c.label}
-            </Link>
-          </li>
-        );
-      })}
+    <ul className="mt-1 mb-1.5 ml-[21px] space-y-0.5" data-testid={testId}>
+      {children.map((c, i) => (
+        <li key={i} className="relative pl-[18px]">
+          {i < children.length - 1 && <span aria-hidden className="absolute top-0 bottom-0 left-0 w-px bg-ink/15" />}
+          <span aria-hidden className="absolute top-0 left-0 h-[19px] w-3 rounded-bl-[9px] border-b border-l border-ink/15" />
+          {c}
+        </li>
+      ))}
     </ul>
   );
 }
 
-export function Sidebar({ user, sync, open, onClose, collapsed }: Props) {
+/** Profit And Loss → All, TikTok, Shopee. The open one follows ?channel= in the address. */
+function ChannelTree({ children, open, onClose }: { children: NavChild[]; open: boolean; onClose: () => void }) {
+  const q = useSearchParams();
+  const channel = open ? (q.get("channel") ?? "") : null;
+  return (
+    <Tree testId="submenu">
+      {children.map((c) => {
+        const active = channel === c.channel;
+        return (
+          <Link key={c.label} href={c.href} onClick={onClose} aria-current={active ? "page" : undefined} data-testid={`submenu-${c.label.toLowerCase()}`}
+            className={cn("flex h-9 items-center rounded-xl px-3 text-[14px] transition-colors", active ? PILL : "text-ink-3 hover:bg-ink/[0.04] hover:text-ink")}>
+            {c.label}
+          </Link>
+        );
+      })}
+    </Tree>
+  );
+}
+
+export function Sidebar({ user, counts, open, onClose, collapsed }: Props) {
   const pathname = usePathname();
   // The most specific menu item wins, so "Dashboard" is not lit up while "Creator Outreach" is open.
   const all = NAV.flatMap((g) => g.items).map((i) => i.href.split("?")[0]);
@@ -52,10 +73,77 @@ export function Sidebar({ user, sync, open, onClose, collapsed }: Props) {
     if (!(pathname === h || pathname.startsWith(h + "/"))) return false;
     return !all.some((o) => o.length > h.length && (pathname === o || pathname.startsWith(o + "/")));
   };
-  // Sub-menus are closed until you are on that screen or press the arrow.
-  const [openSub, setOpenSub] = useState<Record<string, boolean>>({});
+  // Sections and sub-menus: Affiliate Management starts open; Profit And Loss options stay closed until you are there or press the arrow.
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
+  const isOpen = (key: string, dflt: boolean) => openMap[key] ?? dflt;
+  const flip = (key: string, dflt: boolean) => setOpenMap((o) => ({ ...o, [key]: !(o[key] ?? dflt) }));
   const rail = collapsed;
+  const countOf = (href: string) => (href === "/affiliate/outreach" ? <Count n={counts?.requests ?? 0} tone="warm" /> : href === "/affiliate/actions" ? <Count n={counts?.actions ?? 0} tone="good" /> : null);
+  const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => navAllowed(user, i)) })).filter((g) => g.items.length > 0);
 
+  /** One screen link. In a section it is text only (the tree shows where it belongs); on its own it has an icon. */
+  const ItemLink = ({ item, child }: { item: NavItem; child?: boolean }) => {
+    const here = isActive(item);
+    // A screen with options (Profit And Loss) is bold while open; the white pill goes to the chosen option.
+    const active = here && !(item.children && !rail);
+    const Icon = item.icon;
+    return (
+      <Link href={item.href} onClick={onClose} title={rail ? item.label : undefined} aria-current={here ? "page" : undefined}
+        className={cn("group flex items-center gap-3 rounded-xl transition-[background-color,color,box-shadow] duration-150",
+          child ? "h-9 px-3 text-[14px]" : "h-10 px-3 text-[14.5px] font-medium",
+          rail && "lg:h-10 lg:justify-center lg:px-0",
+          active ? PILL : here ? "font-semibold text-ink hover:bg-ink/[0.04]" : child ? "text-ink-3 hover:bg-ink/[0.04] hover:text-ink" : IDLE)}>
+        <Icon strokeWidth={1.6} className={cn("size-[19px] shrink-0", child && !rail && "hidden", child && rail && "hidden lg:block", here ? "text-ink" : "text-ink-3 group-hover:text-ink-2")} />
+        <span className={cn("flex-1 truncate", rail && "lg:hidden")}>{item.label}</span>
+        {!rail && countOf(item.href)}
+      </Link>
+    );
+  };
+
+  const renderGroup = (g: (typeof groups)[number]) => {
+    // Folded to icons: every screen as one icon, sections included.
+    if (rail) return <ul className="space-y-1">{g.items.map((it) => <li key={it.href}><ItemLink item={it} child={g.section} /></li>)}</ul>;
+    if (g.section) {
+      const SecIcon = g.icon!;
+      const here = g.items.some(isActive);
+      const opened = isOpen(g.label, true);
+      return (
+        <div>
+          <button type="button" onClick={() => flip(g.label, true)} aria-expanded={opened} data-testid="section-toggle"
+            className={cn("group flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-[14.5px] transition-colors", here || opened ? "font-semibold text-ink" : "font-medium text-ink-2", "hover:bg-ink/[0.04]")}>
+            <SecIcon strokeWidth={1.6} className={cn("size-[19px] shrink-0", here ? "text-ink" : "text-ink-3")} />
+            <span className="flex-1 truncate">{g.label}</span>
+            <ChevronDown className={cn("size-4 shrink-0 text-ink-3 transition-transform duration-200", opened && "rotate-180")} />
+          </button>
+          {opened && <Tree>{g.items.map((it) => <ItemLink key={it.href} item={it} child />)}</Tree>}
+        </div>
+      );
+    }
+    return (
+      <ul className="space-y-0.5">
+        {g.items.map((it) => {
+          const active = isActive(it);
+          const subOpen = isOpen(it.href, active);
+          return (
+            <li key={it.href} className="relative">
+              <ItemLink item={it} />
+              {it.children && (
+                <>
+                  <button type="button" onClick={() => flip(it.href, active)} aria-expanded={subOpen} aria-label={`Show ${it.label} options`} data-testid="subtoggle"
+                    className="absolute top-2 right-2 grid size-6 place-items-center rounded-md text-ink-3 hover:bg-ink/[0.06] hover:text-ink">
+                    <ChevronDown className={cn("size-4 transition-transform duration-200", subOpen && "rotate-180")} />
+                  </button>
+                  {subOpen && <Suspense fallback={null}><ChannelTree open={active} onClose={onClose}>{it.children}</ChannelTree></Suspense>}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
+
+  const top = groups.filter((g) => !g.bottom), bottom = groups.filter((g) => g.bottom);
   return (
     <>
       {open && <button aria-label="Close menu" className="fixed inset-0 z-30 bg-black/30 lg:hidden" onClick={onClose} />}
@@ -69,69 +157,32 @@ export function Sidebar({ user, sync, open, onClose, collapsed }: Props) {
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className={cn("flex h-14 shrink-0 items-center justify-between px-4", rail && "lg:justify-center lg:px-0")}>
+        <div className={cn("flex h-16 shrink-0 items-center justify-between px-5", rail && "lg:justify-center lg:px-0")}>
           <Link href="/affiliate" className="flex items-center" onClick={onClose} aria-label="ALOOMA home">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/alooma-logo.jpg" alt="ALOOMA" width={104} height={26} className={cn("h-[26px] w-[104px] rounded-[5px] object-cover", rail && "lg:hidden")} />
-            {rail && <span aria-hidden className="hidden size-8 place-items-center rounded-lg bg-brand text-[15px] font-bold text-white lg:grid">A</span>}
+            <img src="/alooma-logo.jpg" alt="ALOOMA" width={108} height={27} className={cn("h-[27px] w-[108px] rounded-[5px] object-cover", rail && "lg:hidden")} />
+            {rail && <span aria-hidden className="hidden size-9 place-items-center rounded-xl bg-brand text-[15px] font-bold text-white lg:grid">A</span>}
           </Link>
           <button className="rounded-md p-1 text-ink-3 hover:bg-ink/[0.05] lg:hidden" onClick={onClose} aria-label="Close">
-            <X className="size-4.5" />
+            <X className="size-5" />
           </button>
         </div>
 
-        <nav className={cn("flex-1 overflow-y-auto px-2.5 pt-1 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", rail && "lg:px-2")}>
-          {NAV.map((group) => ({ ...group, items: group.items.filter((i) => navAllowed(user, i)) })).filter((g) => g.items.length > 0).map((group, gi) => (
-            <div key={group.label} className={cn(gi > 0 && "mt-4")}>
-              <p className={cn("px-2.5 pb-1 text-[11.5px] font-medium tracking-wide text-ink-3", rail && "lg:hidden")}>{group.label}</p>
-              {rail && gi > 0 && <div className="mx-2 mb-3 hidden border-t border-line lg:block" />}
-              <ul className="space-y-px">
-                {group.items.map((item) => {
-                  const active = isActive(item);
-                  const Icon = item.icon;
-                  const subOpen = openSub[item.href] ?? active;
-                  return (
-                    <li key={item.href} className="relative">
-                      <Link
-                        href={item.href}
-                        onClick={onClose}
-                        title={rail ? item.label : undefined}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-[background-color,color,box-shadow] duration-150",
-                          rail && "lg:h-9 lg:justify-center lg:px-0",
-                          active
-                            ? "bg-surface font-medium text-ink shadow-[0_0_0_1px_var(--line),0_1px_2px_rgba(16,17,20,0.05)]"
-                            : "text-ink-2 hover:bg-ink/[0.045] hover:text-ink",
-                        )}
-                      >
-                        <Icon strokeWidth={1.75} className={cn("size-4 shrink-0", active ? "text-brand" : "text-ink-3 group-hover:text-ink-2")} />
-                        <span className={cn("flex-1 truncate", rail && "lg:hidden")}>{item.label}</span>
-                      </Link>
-                      {item.children && !rail && (
-                        <>
-                          <button type="button" onClick={() => setOpenSub((o) => ({ ...o, [item.href]: !(o[item.href] ?? active) }))} aria-expanded={subOpen} aria-label={`Show ${item.label} options`} data-testid="subtoggle"
-                            className="absolute top-1 right-1 grid size-6 place-items-center rounded-md text-ink-3 hover:bg-ink/[0.06] hover:text-ink">
-                            <ChevronDown className={cn("size-3.5 transition-transform duration-150", subOpen && "rotate-180")} />
-                          </button>
-                          {subOpen && <Suspense fallback={null}><SubMenu open={active} onClose={onClose}>{item.children}</SubMenu></Suspense>}
-                        </>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+        <nav className={cn("flex flex-1 flex-col overflow-y-auto px-3 pt-2 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", rail && "lg:px-2.5")}>
+          <div className="space-y-1">
+            {top.map((g, i) => (
+              <div key={g.label}>
+                {rail && i > 0 && <div className="mx-2 my-2 hidden border-t border-line lg:block" />}
+                {renderGroup(g)}
+              </div>
+            ))}
+          </div>
+          {bottom.length > 0 && (
+            <div className="mt-auto space-y-1 border-t border-line pt-3">
+              {bottom.map((g) => <div key={g.label}>{renderGroup(g)}</div>)}
             </div>
-          ))}
+          )}
         </nav>
-
-        {sync && (
-          <Link href="/sync" onClick={onClose} title={rail ? sync.label : undefined} data-testid="menu-sync"
-            className={cn("mx-2.5 mb-3 flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12px] text-ink-3 transition-colors hover:bg-ink/[0.045] hover:text-ink-2", rail && "lg:mx-2 lg:justify-center lg:px-0")}>
-            <span className={cn("size-1.5 shrink-0 rounded-full", sync.ok ? "bg-good" : "bg-warn")} />
-            <span className={cn("truncate", rail && "lg:hidden")}>{sync.label}</span>
-          </Link>
-        )}
       </aside>
     </>
   );

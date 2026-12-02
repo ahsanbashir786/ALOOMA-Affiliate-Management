@@ -14,7 +14,7 @@ const run = Date.now().toString(36);
   const mk = async (vp = { width: 1440, height: 1000 }) => { const p = await (await b.newContext({ viewport: vp })).newPage(); p.on("pageerror", (e) => errs.push(e.message)); return p; };
   // ── a viewer: full menu, locks, Permission Denied
   let v = await mk(); await login(v, "viewer@test.local");
-  const items = (await v.locator("aside nav a:not([data-testid^=submenu-])").allInnerTexts()).map((t) => t.trim());
+  const items = (await v.locator("aside nav a:not([data-testid^=submenu-])").allInnerTexts()).map((t) => t.split("\n")[0].trim());
   ok(JSON.stringify(items) === JSON.stringify(["Dashboard", "Creator Outreach", "Creators", "Products", "Content", "Actions", "Team"]), `viewer: the menu shows only what the role may open (${items.join(", ")})`);
   ok((await v.getByTestId("nav-lock").count()) === 0 && (await v.locator("aside a", { hasText: "Data Sync" }).count()) === 0 && (await v.locator("aside a", { hasText: "Settings" }).count()) === 0, "viewer: screens the role cannot open are not in the menu at all (no lock, no grey)");
   await v.goto(BASE + "/sync"); await v.waitForSelector("[data-testid=permission-denied]");

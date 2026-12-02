@@ -15,7 +15,7 @@ async function login(p, email) {
   p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error" && !/404/.test(m.text())) errs.push(m.text().slice(0, 160)); });
   await login(p, "owner@test.local");
   ok(/\/affiliate$/.test(p.url()), "landing: everyone opens on Command");
-  const links = (await p.locator("aside nav a:not([data-testid^=submenu-])").allInnerTexts()).map((t) => t.trim());
+  const links = (await p.locator("aside nav a:not([data-testid^=submenu-])").allInnerTexts()).map((t) => t.split("\n")[0].trim());
   ok(JSON.stringify(links) === JSON.stringify(["Dashboard", "Creator Outreach", "Creators", "Products", "Content", "Actions", "Team", "GMV Max", "Profit And Loss", "Stock And Costing", "Data Sync", "Settings"]), `menu: the twelve items (${links.join(", ")})`);
   ok(!/Synced/.test(await p.locator("aside").innerText()), "menu: no sync status line at the bottom");
   { // a short screen: no scroll bar in the menu, and a loading bar the moment a menu item is clicked
@@ -58,7 +58,7 @@ async function login(p, email) {
   // viewer
   p = await (await b.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   await login(p, "viewer@test.local");
-  const vl = (await p.locator("aside nav a:not([data-testid^=submenu-])").allInnerTexts()).map((t) => t.trim());
+  const vl = (await p.locator("aside nav a:not([data-testid^=submenu-])").allInnerTexts()).map((t) => t.split("\n")[0].trim());
   ok(vl.length === 7, `viewer: sees only the screens the role allows (${vl.length} items)`);
   // mobile
   p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();

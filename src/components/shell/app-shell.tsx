@@ -22,13 +22,16 @@ export function AppShell({
   user,
   sync,
   alerts,
+  counts,
   children,
 }: {
   user: { name: string; email: string; roleName: string; isAdmin: boolean; readOnly?: boolean; permissions: PermissionKey[] };
   sync: { label: string; ok: boolean };
   alerts?: { unseen: number; worst: "critical" | "warning" | "info" | null } | null;
+  counts?: { requests: number; actions: number };
   children: React.ReactNode;
 }) {
+  void sync; // freshness now lives in Data Sync and the alerts bell
   const [open, setOpen] = useState(false);
   // The desktop menu can shrink to icons; the choice is remembered in this browser (the server always renders it open).
   const collapsed = useSyncExternalStore(subscribeMenu, readMenu, () => false);
@@ -45,7 +48,7 @@ export function AppShell({
     <ErrorReporter />
     <NavProgress />
     <div className="min-h-screen">
-      <Sidebar user={user} sync={sync} open={open} onClose={() => setOpen(false)} collapsed={collapsed} onToggleCollapsed={toggle} />
+      <Sidebar user={user} counts={counts} open={open} onClose={() => setOpen(false)} collapsed={collapsed} onToggleCollapsed={toggle} />
       <div className="transition-[padding] duration-200 ease-out lg:pl-[var(--pad)]" style={{ ["--pad" as string]: `${collapsed ? RAIL_W : MENU_W}px` }}>
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-line bg-app/80 px-4 backdrop-blur-md sm:px-6">
           <button

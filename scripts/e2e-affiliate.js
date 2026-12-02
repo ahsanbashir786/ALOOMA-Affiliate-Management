@@ -14,7 +14,7 @@ async function login(p, email) {
   const p = await (await b.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await login(p, "owner@test.local");
-  const menu = (await p.locator("aside nav a:not([data-testid^=submenu-])").allInnerTexts()).map((t) => t.trim());
+  const menu = (await p.locator("aside nav a:not([data-testid^=submenu-])").allInnerTexts()).map((t) => t.split("\n")[0].trim());
   ok(menu.includes("Dashboard") && !menu.includes("Creator Lifecycle") && !menu.includes("Execution Plan") && !menu.includes("Product Analysis"), `menu: Command is listed; Creator Lifecycle, Execution Plan and Product Analysis are gone (${menu.slice(0, 4).join(", ")})`);
 
   await p.goto(BASE + "/affiliate", { waitUntil: "networkidle" });
