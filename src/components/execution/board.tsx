@@ -11,6 +11,7 @@ import { CATEGORIES, PRIORITY_LABEL } from "@/lib/execution/rules";
 import type { PlanData, Status, TaskView } from "@/lib/execution/plan";
 import type { Tag } from "@/lib/products/diagnose";
 import { daysBetweenISO } from "@/lib/time";
+import { chipClass } from "@/components/ui/crm";
 import { cn, fmtRM } from "@/lib/utils";
 import { TaskPanel, type Mutate } from "./task-panel";
 import { TeamView } from "./team";
@@ -202,7 +203,7 @@ export function ExecutionBoard({ data, me, meName, canManage, canWork, openFirst
 
   const chip = (s: StatusFilter, label: string) => (
     <button key={s} data-testid={`chip-${s}`} onClick={() => set({ status: s })} aria-pressed={f.status === s}
-      className={cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13.5px] font-medium transition-colors", f.status === s ? "border-brand/30 bg-brand-soft text-brand-strong" : "border-line-strong bg-surface text-ink-2 hover:bg-surface-2")}>{label}</button>
+      className={chipClass(f.status === s)}>{label}</button>
   );
   const COLS_CLASS = canManage
     ? (group === "product" ? "lg:grid-cols-[28px_28px_minmax(0,1fr)_104px_72px_130px_104px_96px]" : "lg:grid-cols-[28px_28px_minmax(0,1fr)_170px_104px_72px_130px_104px_96px]")

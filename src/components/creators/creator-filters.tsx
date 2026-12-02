@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowDownUp, ChevronDown, Download, Search, SlidersHorizontal, X } from "lucide-react";
 import { Input, Select } from "@/components/ui/primitives";
+import { chipClass } from "@/components/ui/crm";
 import { cn } from "@/lib/utils";
 import { startNav } from "@/components/shell/nav-progress";
 import { href } from "@/lib/url";
@@ -48,7 +49,7 @@ export function CreatorFilters({ values, products, actions, todo, statuses, staf
   const go = (patch: Partial<CreatorFilterValues>) => { const to = urlFor(patch); startNav(to); start(() => router.replace(to, { scroll: false })); };
   const exportHref = href("/api/creators/export", Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v === (DEFAULTS as Record<string, string>)[k] ? "" : v])));
   const dirty = Object.entries(values).some(([k, v]) => !["sort", "from", "to", "samples"].includes(k) && v !== "") || values.samples !== "all";
-  const chip = (active: boolean) => cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13.5px] font-medium transition-colors", active ? "border-brand bg-brand text-white" : "border-line-strong bg-surface text-ink-2 hover:bg-surface-2");
+  const chip = (active: boolean) => chipClass(active);
 
   return (
     <div className="space-y-3 border-b border-line p-4" aria-busy={pending}>
@@ -77,12 +78,20 @@ export function CreatorFilters({ values, products, actions, todo, statuses, staf
           <option value="none">Unassigned</option>
           {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select>
-        <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} data-testid="more-filters" className={cn("inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-[13.5px] font-medium transition-colors", more || moreActive ? "border-brand/40 bg-brand-soft text-brand" : "border-line-strong bg-surface text-ink-2 hover:bg-surface-2")}>
-          <SlidersHorizontal className="size-4" />More Filters{moreActive > 0 && <span className="tnum rounded-full bg-brand px-1.5 text-[12px] text-white">{moreActive}</span>}<ChevronDown className={cn("size-4 transition-transform", more && "rotate-180")} />
+        <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} data-testid="more-filters" className={cn("inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors", more || moreActive ? "border-brand/25 bg-brand-soft text-brand" : "border-line-strong bg-surface text-ink-2 hover:bg-surface-2")}>
+          <SlidersHorizontal className="size-4" />More Filters{moreActive > 0 && <span className="tnum rounded-md bg-brand px-1.5 text-[11.5px] text-white">{moreActive}</span>}<ChevronDown className={cn("size-4 transition-transform", more && "rotate-180")} />
         </button>
+        <span className="ml-auto">
+          <label className="inline-flex items-center gap-1.5 text-[13px] text-ink-3">
+            <ArrowDownUp className="size-4" />
+            <Select aria-label="Sort by" value={CREATOR_SORTS.some((s) => s.key === values.sort) ? values.sort : "gmv"} onChange={(e) => go({ sort: e.target.value })}>
+              {CREATOR_SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </Select>
+          </label>
+        </span>
       </div>
       {more && (
-        <div className="flex flex-wrap items-center gap-2.5 rounded-xl bg-surface-2 p-3" data-testid="more-panel">
+        <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-line bg-surface-2/70 p-3" data-testid="more-panel">
         <Select aria-label="Status" value={values.status} onChange={(e) => go({ status: e.target.value })}>
           <option value="">Any Status</option>
           {statuses.map((s) => <option key={s.key} value={s.key}>{s.key} ({s.count})</option>)}
@@ -116,7 +125,7 @@ export function CreatorFilters({ values, products, actions, todo, statuses, staf
             <span className="text-[13px] font-medium text-ink-3">Needs No Work</span>
             {actions.filter((a) => QUIET_ACTIONS.includes(a.key) && (a.count > 0 || values.action === a.key)).map((a) => (
               <button key={a.key} type="button" className={chip(values.action === a.key)} aria-pressed={values.action === a.key} onClick={() => go({ action: values.action === a.key ? "" : a.key })} title={ACTION_HINT[a.key]}>
-                <AIcon a={a.key} />{a.key} <span className="tnum opacity-80">{a.count}</span>
+                <AIcon a={a.key} />{a.key} <span className="tnum text-[12px] font-normal opacity-70">{a.count}</span>
               </button>
             ))}
           </span>}
@@ -124,29 +133,21 @@ export function CreatorFilters({ values, products, actions, todo, statuses, staf
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Action to take">
-          <span className="mr-1 text-[13px] font-medium text-ink-3">Action</span>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Action to take">
+          <span className="mr-1 text-[12px] font-medium tracking-wide text-ink-3">Action</span>
           <button type="button" className={chip(values.action === "")} aria-pressed={values.action === ""} onClick={() => go({ action: "" })}>All</button>
           <button type="button" className={chip(values.action === "todo")} aria-pressed={values.action === "todo"} onClick={() => go({ action: "todo" })} title="Product lines that need you to do something (everything except Wait and Keep)">
-            To Do <span className="tnum opacity-80">{todo}</span>
+            To Do <span className="tnum text-[12px] font-normal opacity-70">{todo}</span>
           </button>
           {actions.filter((a) => !QUIET_ACTIONS.includes(a.key) && (a.count > 0 || values.action === a.key)).map((a) => (
             <button key={a.key} type="button" className={chip(values.action === a.key)} aria-pressed={values.action === a.key} onClick={() => go({ action: values.action === a.key ? "" : a.key })} title={ACTION_HINT[a.key]}>
-              <AIcon a={a.key} />{a.key} <span className="tnum opacity-80">{a.count}</span>
+              <AIcon a={a.key} />{a.key} <span className="tnum text-[12px] font-normal opacity-70">{a.count}</span>
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="inline-flex items-center gap-1.5 text-[13px] text-ink-3">
-            <ArrowDownUp className="size-4" />
-            <Select aria-label="Sort by" value={CREATOR_SORTS.some((s) => s.key === values.sort) ? values.sort : "gmv"} onChange={(e) => go({ sort: e.target.value })}>
-              {CREATOR_SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </Select>
-          </label>
-        </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 text-[13.5px] text-ink-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-ink-3">
         <span>{shown}{pending ? " · Updating…" : ""}</span>
         <span className="flex items-center gap-3">
           {dirty && (
@@ -154,7 +155,7 @@ export function CreatorFilters({ values, products, actions, todo, statuses, staf
               <X className="size-3.5" /> Clear Filters
             </button>
           )}
-          {canExport && <a href={exportHref} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 font-medium text-ink hover:bg-surface-2"><Download className="size-4" /> Export To Excel</a>}
+          {canExport && <a href={exportHref} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[12.5px] font-medium text-ink-2 shadow-elev-1 hover:text-brand"><Download className="size-3.5" /> Export To Excel</a>}
         </span>
       </div>
     </div>

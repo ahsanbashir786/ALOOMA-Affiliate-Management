@@ -16,20 +16,24 @@ import { cn, fmtCompact } from "@/lib/utils";
 const compact = (n: number) => fmtCompact(n);
 
 /** A headline number with its change against the last period and a 12-week trend line. */
-export function KpiCard({ label, value, now, before, values, money, testId, icon }: { label: string; value: string; now: number; before: number; values: number[]; money?: boolean; testId?: string; icon?: keyof typeof KPI_ICON; tone?: "brand" | "good" }) {
+export function KpiCard({ label, value, now, before, values, money, testId, icon, hero, className }: { label: string; value: string; now: number; before: number; values: number[]; money?: boolean; testId?: string; icon?: keyof typeof KPI_ICON; tone?: "brand" | "good"; hero?: boolean; className?: string }) {
   const Icon = icon ? KPI_ICON[icon] : null;
   const p = before > 0 ? (now - before) / before : null;
   const up = p != null && p > 0, flat = p == null || Math.abs(p) < 0.005;
   return (
-    <div className="rounded-xl border border-line bg-surface px-4 pt-3.5 pb-3" data-testid={testId}>
-      <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3">{Icon && <Icon strokeWidth={1.75} className="size-3.5" />}{label}</p>
-      <p className="tnum mt-1.5 text-[24px] leading-7 font-semibold tracking-tight text-ink">{value}</p>
-      <p className="tnum mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
+    <div className={cn("flex flex-col rounded-xl border border-line px-4 pt-3.5 pb-3 shadow-elev-1", hero ? "relative overflow-hidden bg-gradient-to-br from-brand-soft via-surface to-surface px-5 pt-4" : "bg-surface", className)} data-testid={testId}>
+      {hero && <span aria-hidden className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-accent/10 blur-2xl" />}
+      <p className={cn("relative flex items-center gap-1.5 font-medium text-ink-3", hero ? "text-[13px]" : "text-[12.5px]")}>{Icon && <Icon strokeWidth={1.75} className={hero ? "size-4 text-brand" : "size-3.5"} />}{label}</p>
+      <p className={cn("tnum relative mt-1.5 font-semibold tracking-tight", hero ? "text-[34px] leading-10 text-brand-strong" : "text-[24px] leading-7 text-ink")}>{value}</p>
+      <p className="tnum relative mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
         {!flat && <span className={cn("inline-flex items-center gap-0.5 rounded-md px-1.5 font-semibold leading-5", up ? "bg-good-soft text-good" : "bg-critical-soft text-critical")}>{up ? "▲" : "▼"} {Math.abs(Math.round(p! * 100))}%</span>}
         {flat && p != null && <span>No change</span>}
-        <span>vs {money ? `RM ${compact(before)}` : Math.round(before).toLocaleString("en-MY")}</span>
+        <span>vs {money ? `RM ${compact(before)}` : Math.round(before).toLocaleString("en-MY")}{hero ? " in the days before" : ""}</span>
       </p>
-      <div className="mt-2"><Sparkline values={values} tone="brand" label={`${label}, last 12 weeks`} /></div>
+      <div className={cn("relative mt-auto pt-2", hero && "flex min-h-24 flex-1 flex-col pt-5")}>
+        {hero && <p className="mb-1 text-[11.5px] font-medium tracking-wide text-ink-3">Last 12 weeks</p>}
+        <Sparkline values={values} tone="brand" label={`${label}, last 12 weeks`} height={hero ? 90 : 32} className={hero ? "h-full min-h-20 w-full flex-1" : undefined} />
+      </div>
     </div>
   );
 }

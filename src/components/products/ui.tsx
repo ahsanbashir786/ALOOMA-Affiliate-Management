@@ -16,7 +16,7 @@ const TAG: Record<Tag, { cls: string; Icon: typeof TrendingUp }> = {
 };
 export function TagBadge({ tag, size = "md" }: { tag: Tag; size?: "md" | "lg" }) {
   const { cls, Icon } = TAG[tag];
-  return <span data-testid="tag" data-tag={tag} className={cn("inline-flex items-center gap-1.5 rounded-full font-semibold whitespace-nowrap", size === "lg" ? "px-3.5 py-1.5 text-[15px]" : "px-2.5 py-1 text-[13px]", cls)}><Icon className={size === "lg" ? "size-4.5" : "size-3.5"} />{tag}</span>;
+  return <span data-testid="tag" data-tag={tag} className={cn("inline-flex items-center gap-1 rounded-md font-medium whitespace-nowrap", size === "lg" ? "h-8 px-2.5 text-[14px]" : "h-[22px] px-1.5 text-[12px]", cls)}><Icon className={size === "lg" ? "size-4" : "size-3"} />{tag}</span>;
 }
 
 /** Fragile = most sales come from videos older than 30 days; Healthy = fresh content is carrying it. */
@@ -24,8 +24,8 @@ export function HealthChip({ fragile, oldPct }: { fragile: boolean | null; oldPc
   if (fragile == null) return null;
   return (
     <span data-testid="health" data-health={fragile ? "fragile" : "healthy"} title={oldPct != null ? `${Math.round(oldPct)}% of video and LIVE sales come from videos older than 30 days` : undefined}
-      className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12.5px] font-medium whitespace-nowrap", fragile ? "border-warn/40 text-warn" : "border-good/40 text-good")}>
-      {fragile ? <AlertTriangle className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}{fragile ? "Fragile" : "Healthy"}
+      className={cn("inline-flex h-[22px] items-center gap-1 rounded-md px-1.5 text-[12px] font-medium whitespace-nowrap ring-1 ring-inset", fragile ? "text-warn ring-warn/30" : "text-good ring-good/25")}>
+      {fragile ? <AlertTriangle className="size-3" /> : <CheckCircle2 className="size-3" />}{fragile ? "Fragile" : "Healthy"}
     </span>
   );
 }

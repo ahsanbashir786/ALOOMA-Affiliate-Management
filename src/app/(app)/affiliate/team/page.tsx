@@ -8,7 +8,9 @@ import { hasSyncedData } from "@/lib/creators/load";
 import { loadTeam } from "@/lib/affiliate/team";
 import { WINDOW } from "@/lib/affiliate/outcomes";
 import { fmtDateTimeKL, fmtDayLabel } from "@/lib/time";
-import { Badge, buttonClasses, Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { buttonClasses, Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { Status } from "@/components/ui/status";
+import { Person } from "@/components/execution/ui";
 import { OpenPanelButton } from "@/components/creators/open-panel-button";
 import { cn, fmtRM } from "@/lib/utils";
 
@@ -49,20 +51,23 @@ export default async function TeamPage() {
       <Card data-testid="team-people">
         <CardHeader title="Per Person" description="Contacts recorded (from Actions and from product actions) and product actions marked Done. For the finished contacts (older than 14 days) how the creators' sales moved compared with creators nobody contacted." />
         {t.people.length === 0 ? <p className="px-5 pb-6 text-[14px] text-ink-3">Nothing recorded yet. When someone records a contact in Actions, it shows here at once.</p> : (
-          <div className="overflow-x-auto px-5 pb-4">
-            <table className="w-full text-left text-[13.5px]">
-              <thead className="text-[12.5px] text-ink-3"><tr><th className="py-2 font-medium">Person</th><th className="font-medium">Today</th><th className="font-medium">This Week</th><th className="font-medium">All Contacts</th><th className="font-medium">Actions Done</th><th className="font-medium">Finished</th><th className="font-medium">Their Creators&apos; Sales</th><th className="font-medium">Against Others</th></tr></thead>
-              <tbody>
-                {t.people.map((p) => (
-                  <tr key={p.id} className="border-t border-line">
-                    <td className="py-2.5 font-semibold text-ink">{p.name}</td><td className="tnum">{p.today}</td><td className="tnum">{p.week}</td><td className="tnum">{p.contacts}</td><td className="tnum">{p.actionsDone}</td><td className="tnum">{p.finished}</td>
-                    <td className="tnum">{pc(p.changePct)}</td>
-                    <td className={cn("tnum font-semibold", p.lift == null ? "text-ink-3" : p.lift >= 0 ? "text-good" : "text-critical")}>{pp(p.lift)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="grid grid-cols-1 gap-3 px-5 pb-5 md:grid-cols-2 xl:grid-cols-3">
+            {t.people.map((p) => (
+              <li key={p.id} className="rounded-xl border border-line bg-surface p-4 shadow-elev-1" data-testid="team-person">
+                <div className="flex items-center gap-3">
+                  <Person name={p.name} size={38} />
+                  <div className="min-w-0 flex-1"><p className="truncate text-[14px] font-semibold text-ink">{p.name}</p><p className="text-[12px] text-ink-3">{p.contacts.toLocaleString("en-MY")} contacts recorded</p></div>
+                  <span className={cn("tnum rounded-md px-1.5 text-[12px] leading-5 font-semibold", p.lift == null ? "bg-surface-2 text-ink-3" : p.lift >= 0 ? "bg-good-soft text-good" : "bg-critical-soft text-critical")} title="Their creators' sales against creators nobody contacted">{pp(p.lift)}</span>
+                </div>
+                <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+                  {([["Today", p.today], ["This Week", p.week], ["Actions Done", p.actionsDone]] as const).map(([k, n]) => (
+                    <div key={k} className="rounded-lg bg-surface-2/70 px-2 py-2"><dt className="text-[11.5px] text-ink-3">{k}</dt><dd className="tnum mt-0.5 text-[16px] font-semibold text-ink">{n}</dd></div>
+                  ))}
+                </dl>
+                <p className="mt-3 flex items-center justify-between border-t border-line pt-2.5 text-[12px] text-ink-3"><span>Finished <b className="tnum font-semibold text-ink-2">{p.finished}</b></span><span>Their creators&apos; sales <b className="tnum font-semibold text-ink-2">{pc(p.changePct)}</b></span></p>
+              </li>
+            ))}
+          </ul>
         )}
       </Card>
 
@@ -71,7 +76,7 @@ export default async function TeamPage() {
         {t.byAction.length === 0 ? <p className="px-5 pb-6 text-[14px] text-ink-3">No contact is {WINDOW} days old yet. The first results appear {WINDOW} days after the first recorded contact.</p> : (
           <ul className="px-5 pb-4">
             {t.byAction.map((a) => (
-              <li key={a.action} className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-2.5 text-[13.5px]">
+              <li key={a.action} className="grid grid-cols-2 items-center gap-2 border-t border-line py-2.5 text-[13px] sm:grid-cols-4">
                 <span className="font-semibold text-ink">{a.action}</span>
                 <span className="text-ink-3">{a.events} finished</span>
                 <span className="tnum text-ink-2">their sales {pc(a.changePct)}</span>
@@ -87,12 +92,12 @@ export default async function TeamPage() {
         {t.log.length === 0 ? <p className="px-5 pb-6 text-[14px] text-ink-3">No activity in the last 90 days.</p> : (
           <ul className="px-5 pb-4">
             {t.log.map((l) => (
-              <li key={l.key} className={cn("grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 border-t border-line py-2.5 text-[13.5px] sm:grid-cols-[150px_150px_1fr_220px]", l.reverted && "text-ink-3 line-through")}>
+              <li key={l.key} className={cn("grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-0.5 border-t border-line py-2.5 text-[13px] sm:grid-cols-[110px_170px_1fr_220px]", l.reverted && "text-ink-3 line-through")}>
                 <span className="tnum text-ink-3" title={fmtDateTimeKL(l.at)}>{fmtDayLabel(l.day)}</span>
-                <span className="font-medium text-ink">{l.who}</span>
-                <span className="min-w-0 truncate"><span className="inline-flex items-center gap-1 text-ink-2">{(() => { const I = LOG_ICON[l.kind] ?? (l.action ? ACTION_ICON[l.action] : undefined); return I ? <I className="size-3.5 shrink-0" aria-hidden /> : null; })()}{KIND[l.kind] ?? l.kind}{l.action ? ` · ${l.action}` : ""}</span> {l.creator ? <OpenPanelButton username={l.creator} className="font-semibold text-brand hover:underline" /> : null}{l.product ? <span className="text-ink-3"> · {l.product}</span> : null}</span>
+                <span className="flex min-w-0 items-center gap-2 font-medium text-ink"><Person name={l.who} size={20} /><span className="truncate">{l.who}</span></span>
+                <span className="min-w-0 truncate"><span className="inline-flex items-center gap-1 text-ink-2">{(() => { const I = LOG_ICON[l.kind] ?? (l.action ? ACTION_ICON[l.action] : undefined); return I ? <I className="size-3.5 shrink-0" aria-hidden /> : null; })()}{KIND[l.kind] ?? l.kind}{l.action ? ` · ${l.action}` : ""}</span> {l.creator ? <OpenPanelButton username={l.creator} className="font-semibold text-ink hover:text-brand" /> : null}{l.product ? <span className="text-ink-3"> · {l.product}</span> : null}</span>
                 <span className="tnum text-right text-[12.5px] sm:text-left">
-                  {l.reverted ? <Badge tone="neutral">Undone</Badge> : l.before == null ? "" : l.complete ? <span className="text-ink-2">{fmtRM(l.before)} → <b className="text-ink">{fmtRM(l.after ?? 0)}</b></span> : <span className="text-ink-3">{(l.seen ?? 0) <= 0 ? "just contacted, results follow" : `day ${l.seen} of ${WINDOW}: ${fmtRM(l.after ?? 0)} so far`}</span>}
+                  {l.reverted ? <Status tone="neutral">Undone</Status> : l.before == null ? "" : l.complete ? <span className="text-ink-2">{fmtRM(l.before)} → <b className="text-ink">{fmtRM(l.after ?? 0)}</b></span> : <span className="text-ink-3">{(l.seen ?? 0) <= 0 ? "just contacted, results follow" : `day ${l.seen} of ${WINDOW}: ${fmtRM(l.after ?? 0)} so far`}</span>}
                 </span>
               </li>
             ))}

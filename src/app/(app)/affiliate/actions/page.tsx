@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarDays, Check, CheckCircle2, Clapperboard, Gauge, Hourglass, ListTodo, Package, Sparkles, Sun, UserRound, Users, Video, Wallet } from "lucide-react";
+import { chipClass, rowActionClass } from "@/components/ui/crm";
+import { Status } from "@/components/ui/status";
+import { CalendarDays, Check, CheckCircle2, Clapperboard, Gauge, Hourglass, ListTodo, Package, Sparkles, Sun, UserRound, Users, Wallet } from "lucide-react";
 import { StatTile } from "@/components/ui/stat-tile";
 import { KIND_ICON } from "@/components/ui/icon-set";
 import { can } from "@/lib/auth";
@@ -35,11 +37,11 @@ function Row({ i, period }: { i: Item; period: string }) {
   const e = i.row.extra;
   const all = i.row.allLines.filter((l) => l.sampled ?? !l.noSample).map(statsOf);
   return (
-    <li className="grid grid-cols-1 gap-x-4 gap-y-2 border-b border-line px-5 py-3.5 last:border-b-0 lg:grid-cols-[minmax(200px,1.1fr)_minmax(150px,0.9fr)_minmax(180px,1.4fr)_110px_90px] lg:items-start" data-testid="action-row">
+    <li className="grid grid-cols-1 gap-x-4 gap-y-2 border-b border-line px-5 py-3 transition-colors last:border-b-0 hover:bg-surface-2/40 lg:grid-cols-[minmax(200px,1.1fr)_minmax(150px,0.9fr)_minmax(180px,1.4fr)_110px_90px] lg:items-start" data-testid="action-row">
       <div className="flex min-w-0 items-center gap-3">
         <Avatar name={i.username} size={38} />
         <div className="min-w-0">
-          <OpenPanelButton username={i.username} className="truncate text-left text-[14.5px] font-semibold text-brand hover:underline" />
+          <OpenPanelButton username={i.username} className="truncate text-left text-[14px] font-semibold text-ink hover:text-brand" />
           <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">{e?.followers != null ? `${fmtCompact(e.followers)} followers` : "followers not known"}{e && <TierBadge tier={e.tier} score={e.score} why={e.scoreWhy} />}</p>
         </div>
       </div>
@@ -65,12 +67,13 @@ function Tabs({ tab, today, creators, plan }: { tab: TabKey; today: number; crea
     { key: "plan", icon: Package, label: "By Product", n: plan.open, sub: plan.overdue ? `${plan.overdue} overdue` : "planned actions with owners", href: "/affiliate/actions?tab=plan" },
   ] as const;
   return (
-    <nav aria-label="Actions views" className="flex flex-wrap gap-3" data-testid="actions-tabs">
+    <nav aria-label="Actions views" className="flex max-w-3xl flex-col gap-1 rounded-xl border border-line bg-surface p-1 shadow-elev-1 sm:flex-row" data-testid="actions-tabs">
       {items.map((t) => (
         <Link key={t.key} href={t.href} aria-current={t.key === tab ? "page" : undefined} data-tab={t.key}
-          className={cn("min-w-[210px] rounded-2xl border px-4 py-2.5", t.key === tab ? "border-brand/40 bg-brand-soft" : "border-line bg-surface hover:bg-surface-2")}>
-          <p className={cn("flex items-center gap-1.5 text-[13.5px] font-semibold", t.key === tab ? "text-brand" : "text-ink")}><t.icon className="size-4" />{t.label} <span className="tnum ml-1 text-[13px] font-medium text-ink-3">{t.n.toLocaleString("en-MY")}</span></p>
-          <p className="text-[12px] text-ink-3">{t.sub}</p>
+          className={cn("relative flex-1 rounded-lg px-3.5 py-2.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/50", t.key === tab ? "bg-gradient-to-b from-brand-soft to-surface ring-1 ring-brand/15" : "hover:bg-surface-2")}>
+          {t.key === tab && <span aria-hidden className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-gradient-to-r from-accent to-brand" />}
+          <p className={cn("flex items-center gap-1.5 text-[13px] font-semibold", t.key === tab ? "text-brand" : "text-ink")}><t.icon strokeWidth={1.75} className="size-4" />{t.label} <span className="tnum ml-auto text-[12.5px] font-medium text-ink-3">{t.n.toLocaleString("en-MY")}</span></p>
+          <p className="mt-0.5 text-[11.5px] text-ink-3">{t.sub}</p>
         </Link>
       ))}
     </nav>
@@ -82,11 +85,11 @@ const KIND_LABEL = { creator: "Creators", task: "Product Actions", video: "Video
 function TaskRow({ w }: { w: Extract<WorkItem, { kind: "task" }> }) {
   const t = w.task;
   return (
-    <li className="grid grid-cols-1 gap-x-4 gap-y-2 border-b border-line px-5 py-3.5 last:border-b-0 lg:grid-cols-[minmax(200px,1.1fr)_minmax(150px,0.9fr)_minmax(180px,1.4fr)_110px_90px] lg:items-start" data-testid="work-row" data-kind="task">
-      <div className="min-w-0"><p className="text-[14.5px] font-semibold text-ink">{t.productName ? <OpenProductButton pkey={t.productKey} label={t.productName} className="text-left hover:text-brand" /> : "Product"}</p><p className="text-[12px] text-ink-3">{t.creators ? `${t.creators.toLocaleString("en-MY")} creators · ${t.contacted} contacted` : "no creator list"}</p></div>
-      <div><Link href={`/affiliate/actions?tab=plan&task=${t.id}`} className="inline-flex items-center rounded-full border border-brand bg-brand/10 px-2.5 py-0.5 text-[13px] font-semibold text-brand hover:bg-brand hover:text-white">Open The Action</Link></div>
+    <li className="grid grid-cols-1 gap-x-4 gap-y-2 border-b border-line px-5 py-3 transition-colors last:border-b-0 hover:bg-surface-2/40 lg:grid-cols-[minmax(200px,1.1fr)_minmax(150px,0.9fr)_minmax(180px,1.4fr)_110px_90px] lg:items-start" data-testid="work-row" data-kind="task">
+      <div className="min-w-0"><p className="text-[14px] font-semibold text-ink">{t.productName ? <OpenProductButton pkey={t.productKey} label={t.productName} className="text-left hover:text-brand" /> : "Product"}</p><p className="text-[12px] text-ink-3">{t.creators ? `${t.creators.toLocaleString("en-MY")} creators · ${t.contacted} contacted` : "no creator list"}</p></div>
+      <div><Link href={`/affiliate/actions?tab=plan&task=${t.id}`} className={rowActionClass()}>Open The Action</Link></div>
       <div className="min-w-0"><p className="text-[13.5px] font-medium text-ink">{t.title}</p><p className="text-[12.5px] text-ink-3">{t.dueOn ? (t.overdueDays > 0 ? <span className="font-semibold text-critical">Overdue {t.overdueDays} day{t.overdueDays === 1 ? "" : "s"}</span> : `Due ${fmtDayLabel(t.dueOn)}`) : "No due date"}</p></div>
-      <div><Badge tone="neutral"><Package className="mr-1 inline size-3.5" />Product Action</Badge></div>
+      <div><Status tone="brand">Product Action</Status></div>
       <p className="tnum text-[14px] font-semibold text-ink lg:text-right">{t.impact > 0 ? `≈ ${fmtRM(t.impact)}` : "–"}</p>
     </li>
   );
@@ -95,11 +98,11 @@ function TaskRow({ w }: { w: Extract<WorkItem, { kind: "task" }> }) {
 function VideoWorkRow({ w }: { w: Extract<WorkItem, { kind: "video" }> }) {
   const v = w.video;
   return (
-    <li className="grid grid-cols-1 gap-x-4 gap-y-2 border-b border-line px-5 py-3.5 last:border-b-0 lg:grid-cols-[minmax(200px,1.1fr)_minmax(150px,0.9fr)_minmax(180px,1.4fr)_110px_90px] lg:items-start" data-testid="work-row" data-kind="video">
-      <div className="min-w-0">{v.creator ? <OpenPanelButton username={v.creator} className="truncate text-left text-[14.5px] font-semibold text-brand hover:underline" /> : <span className="text-[14.5px] text-ink-3">Unknown creator</span>}<p className="text-[12px] text-ink-3">{v.cls === "fading" ? "Fading video" : "Stopped selling"}</p></div>
-      <div>{v.creator && <OpenPanelButton username={v.creator} label="Ask For A Fresh Video" className="inline-flex items-center rounded-full border border-brand bg-brand/10 px-2.5 py-0.5 text-[13px] font-semibold text-brand hover:bg-brand hover:text-white" />}</div>
+    <li className="grid grid-cols-1 gap-x-4 gap-y-2 border-b border-line px-5 py-3 transition-colors last:border-b-0 hover:bg-surface-2/40 lg:grid-cols-[minmax(200px,1.1fr)_minmax(150px,0.9fr)_minmax(180px,1.4fr)_110px_90px] lg:items-start" data-testid="work-row" data-kind="video">
+      <div className="min-w-0">{v.creator ? <OpenPanelButton username={v.creator} className="truncate text-left text-[14px] font-semibold text-ink hover:text-brand" /> : <span className="text-[14.5px] text-ink-3">Unknown creator</span>}<p className="text-[12px] text-ink-3">{v.cls === "fading" ? "Fading video" : "Stopped selling"}</p></div>
+      <div>{v.creator && <OpenPanelButton username={v.creator} label="Ask For A Fresh Video" className={rowActionClass()} />}</div>
       <div className="min-w-0"><p className="line-clamp-2 text-[13.5px] font-medium text-ink"><OpenVideoButton id={v.id} label={v.title || "Untitled video"} className="text-left hover:text-brand" /></p><p className="text-[12.5px] text-ink-3">{v.product ? `${v.product} · ` : ""}{w.why}</p></div>
-      <div><Badge tone="warn"><Video className="mr-1 inline size-3.5" />Video</Badge></div>
+      <div><Status tone="warn">Video</Status></div>
       <p className="tnum text-[14px] font-semibold text-ink lg:text-right" title="Sales (14 days) at risk: measured from this video's own sales">{w.value > 0 ? `≈ ${fmtRM(w.value)}` : "–"}</p>
     </li>
   );
@@ -149,11 +152,11 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
           <StatTile icon={Gauge} tone="brand" label="Daily Average" value={e.avg14.toFixed(1)} note="over the last 14 days" />
           <StatTile icon={ListTodo} tone="warn" label="Left To Do" value={work.items.length.toLocaleString("en-MY")} note={e.daysToClear != null ? `≈ ${e.daysToClear.toLocaleString("en-MY")} days at this pace` : "no pace yet"} />
         </div>
-        {work.guard.high && <div className="rounded-2xl border border-warn/50 bg-warn-soft px-4 py-3 text-[13.5px] text-ink" data-testid="guard-banner"><b>Chase idle samples first.</b> {(work.guard.notPosted + work.guard.noSale).toLocaleString("en-MY")} samples already sent have not turned into sales, so new creators are held back ({queue.held.length.toLocaleString("en-MY")} waiting).</div>}
+        {work.guard.high && <div className="rounded-xl border border-warn/25 bg-gradient-to-r from-warn-soft to-surface px-4 py-3 text-[13px] text-ink shadow-elev-1" data-testid="guard-banner"><b>Chase idle samples first.</b> {(work.guard.notPosted + work.guard.noSale).toLocaleString("en-MY")} samples already sent have not turned into sales, so new creators are held back ({queue.held.length.toLocaleString("en-MY")} waiting).</div>}
         <Card>
           <nav aria-label="Kind" className="flex flex-wrap gap-2 border-b border-line px-5 py-3" data-testid="kind-chips">
             {[{ key: "", label: "All", n: work.items.length, icon: ListTodo }, ...(["creator", "task", "video"] as const).map((k) => ({ key: k as string, label: KIND_LABEL[k], n: counts[k], icon: KIND_ICON[k] }))].map((c) => (
-              <Link key={c.key || "all"} href={href("/affiliate/actions", { kind: c.key || undefined })} scroll={false} aria-current={c.key === kind ? "page" : undefined} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium", c.key === kind ? "border-brand/40 bg-brand-soft text-brand" : "border-line text-ink-2 hover:bg-surface-2")}><c.icon className="size-3.5" />{c.label}<span className="tnum text-[12px] text-ink-3">{c.n.toLocaleString("en-MY")}</span></Link>
+              <Link key={c.key || "all"} href={href("/affiliate/actions", { kind: c.key || undefined })} scroll={false} aria-current={c.key === kind ? "page" : undefined} className={chipClass(c.key === kind)}><c.icon className="size-3.5" />{c.label}<span className="tnum text-[12px] text-ink-3">{c.n.toLocaleString("en-MY")}</span></Link>
             ))}
           </nav>
           {slice.length === 0 ? <div className="px-5 py-12 text-center text-[14px] text-ink-3"><Check className="mx-auto mb-2 size-5 text-good" />Nothing left to do right now.</div> : (
@@ -204,7 +207,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
       </div>
 
       {guard.high && (
-        <div className="flex items-start gap-3 rounded-2xl border border-warn/50 bg-warn-soft px-4 py-3 text-[13.5px] text-ink" data-testid="guard-banner">
+        <div className="flex items-start gap-3 rounded-xl border border-warn/25 bg-gradient-to-r from-warn-soft to-surface px-4 py-3 text-[13px] text-ink shadow-elev-1" data-testid="guard-banner">
           <span className="mt-0.5 font-semibold">Chase idle samples first.</span>
           <span>{(guard.notPosted + guard.noSale).toLocaleString("en-MY")} samples already sent have not turned into sales, so new creators are held back ({queue.held.length.toLocaleString("en-MY")} waiting). <Link href="/affiliate" className="font-semibold text-brand hover:underline">See Sample Status</Link></span>
         </div>
@@ -217,7 +220,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
           <nav aria-label="Views" className="flex flex-wrap gap-2">
             {VIEWS.filter((v) => v.key !== "held" || guard.high || queue.held.length > 0).map((v) => (
               <Link key={v.key} href={href("/affiliate/actions", { view: v.key === "todo" ? undefined : v.key, product: prod || undefined })} scroll={false} aria-current={v.key === view ? "page" : undefined}
-                className={cn("inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-medium", v.key === view ? "border-brand/40 bg-brand-soft text-brand" : "border-line bg-surface text-ink-2 hover:bg-surface-2")}>
+                className={chipClass(v.key === view)}>
                 {v.label}<span className="tnum text-[12.5px] text-ink-3">{queue[v.key].length.toLocaleString("en-MY")}</span>
               </Link>
             ))}
@@ -226,7 +229,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
             <span className="inline-flex items-center gap-1 text-[12.5px] text-ink-3">Goal<InfoTip label="About goals">Each action has one purpose: get more active creators, get more videos, or make videos sell better.</InfoTip></span>
             {(["", "creators", "content", "quality"] as const).map((l) => (
               <Link key={l || "all"} href={href("/affiliate/actions", { view: view === "todo" ? undefined : view, lever: l || undefined, product: prod || undefined })} scroll={false} aria-current={l === lever ? "page" : undefined}
-                className={cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium", l === lever ? "border-brand/40 bg-brand-soft text-brand" : "border-line text-ink-2 hover:bg-surface-2")}>
+                className={chipClass(l === lever)}>
                 {l ? LEVER_LABEL[l] : "All"}{l ? <span className="tnum text-[12px] text-ink-3">{count(l)}</span> : null}
               </Link>
             ))}

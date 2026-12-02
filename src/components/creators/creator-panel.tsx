@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Loader2, X } from "lucide-react";
+import { ChevronDown, ExternalLink, Loader2, X } from "lucide-react";
+import { Avatar } from "./avatar";
 import { addCommitmentLink, decideCommitmentContent, markContacted, markNeedsHelp, markPromised, resumeCreator, undoEvent } from "@/app/actions/workflow";
 import { MessageBox } from "@/components/ui/message-box";
 import { lineMessage, overviewMessage, type LineStats } from "@/lib/creators/action-messages";
@@ -38,12 +39,14 @@ export function CreatorPanelProvider({ children }: { children: React.ReactNode }
 }
 
 
+const sectionId = (title: string) => `cp-${title.toLowerCase().replace(/\W+/g, "-")}`;
+
 function Section({ title, count, defaultOpen, children }: { title: string; count?: number; defaultOpen?: boolean; children: React.ReactNode }) {
   return (
-    <details open={defaultOpen} className="group border-t border-line">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 [&::-webkit-details-marker]:hidden">
-        <span className="text-[15px] font-semibold text-ink">{title}{count != null && <span className="ml-2 text-[13px] font-normal text-ink-3">{count}</span>}</span>
-        <span className="text-ink-3 transition-transform group-open:rotate-180">▾</span>
+    <details open={defaultOpen} id={sectionId(title)} className="group scroll-mt-28 border-t border-line">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3 hover:bg-surface-2/50 [&::-webkit-details-marker]:hidden">
+        <span className="text-[14px] font-semibold text-ink">{title}{count != null && <span className="tnum ml-2 text-[12.5px] font-normal text-ink-3">{count}</span>}</span>
+        <ChevronDown className="size-4 text-ink-3 transition-transform group-open:rotate-180" />
       </summary>
       <div className="px-5 pb-4">{children}</div>
     </details>
@@ -160,20 +163,36 @@ function Panel({ username, focus, onClose }: { username: string; focus?: PanelFo
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={`Creator @${username}`}>
-      <button className="absolute inset-0 bg-black/40" aria-label="Close panel" onClick={onClose} />
-      <aside className="relative flex h-full w-full flex-col overflow-y-auto bg-surface shadow-xl sm:w-[480px]" data-testid="creator-panel">
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4">
-          <div className="min-w-0">
-            <h2 className="truncate text-[19px] font-semibold text-ink">@{username}</h2>
-            {data && (
-              <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[14px] text-ink-2">
-                <span title={data.relationship.hint}><Badge tone={data.relationship.tone}>{data.relationship.label}</Badge></span>
-                {data.paused && <Badge tone="neutral">Paused</Badge>}
-                {data.next && <span>{data.next}</span>}
-              </p>
-            )}
+      <button className="absolute inset-0 bg-navy/25 backdrop-blur-[1px]" aria-label="Close panel" onClick={onClose} />
+      <aside className="relative flex h-full w-full flex-col overflow-y-auto border-l border-line bg-surface shadow-elev-2 sm:w-[500px]" data-testid="creator-panel">
+        <div className="sticky top-0 z-10 border-b border-line bg-surface/95 backdrop-blur">
+          <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Avatar name={username} size={42} />
+              <div className="min-w-0">
+                <h2 className="truncate text-[17px] font-semibold text-ink">@{username}</h2>
+                {data && (
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
+                    <span title={data.relationship.hint}><Badge tone={data.relationship.tone}>{data.relationship.label}</Badge></span>
+                    {data.paused && <Badge tone="neutral">Paused</Badge>}
+                    {data.next && <span>{data.next}</span>}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-ink-3 hover:bg-surface-2"><X className="size-5" /></button>
           </div>
-          <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-ink-3 hover:bg-surface-2"><X className="size-5" /></button>
+          {data && (
+            <nav aria-label="Sections" className="flex gap-0.5 overflow-x-auto px-4 pb-2 text-[12.5px]" data-testid="panel-jump">
+              {(["Overview", "Performance", "Commitments", "Samples", "Evidence", "History"] as const).map((t) => (
+                <button key={t} type="button" onClick={() => {
+                  if (t === "Overview") { document.querySelector("[data-testid=creator-panel]")?.scrollTo({ top: 0, behavior: "smooth" }); return; }
+                  const el = document.getElementById(sectionId(t)) as HTMLDetailsElement | null;
+                  if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+                }} className="rounded-md px-2 py-1 font-medium whitespace-nowrap text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink">{t === "History" ? "Activity" : t}</button>
+              ))}
+            </nav>
+          )}
         </div>
 
         {!data && !error && <p className="flex items-center gap-2 px-5 py-8 text-[14px] text-ink-3"><Loader2 className="size-4 animate-spin" /> Loading…</p>}
@@ -186,10 +205,10 @@ function Panel({ username, focus, onClose }: { username: string; focus?: PanelFo
               <Link href={`/affiliate/content?creator=${encodeURIComponent(username)}`} className="ml-auto text-brand hover:underline">Their Videos →</Link>
               <Link href={`/creators/${encodeURIComponent(username)}`} className="text-brand hover:underline">Open full page →</Link>
             </div>
-            <dl className="mx-5 mb-3 grid grid-cols-3 gap-3 text-center" aria-label="Track record">
-              <div className="rounded-xl bg-surface-2 p-3"><dt className="text-[12.5px] text-ink-3">Promises kept</dt><dd className="tnum text-[18px] font-semibold text-ink">{data.profile.promisesJudged ? `${data.profile.promisesOnTime}/${data.profile.promisesJudged}` : "–"}</dd></div>
-              <div className="rounded-xl bg-surface-2 p-3"><dt className="text-[12.5px] text-ink-3">Videos, 28 days</dt><dd className="tnum text-[18px] font-semibold text-ink">{data.profile.videos28}</dd></div>
-              <div className="rounded-xl bg-surface-2 p-3"><dt className="text-[12.5px] text-ink-3">Last sale</dt><dd className="tnum text-[18px] font-semibold text-ink">{data.profile.lastSaleLabel ?? "–"}</dd></div>
+            <dl className="mx-5 mb-3 grid grid-cols-3 gap-2 text-center" aria-label="Track record">
+              <div className="rounded-xl border border-line bg-surface-2/50 p-3"><dt className="text-[12px] text-ink-3">Promises kept</dt><dd className="tnum mt-0.5 text-[17px] font-semibold text-ink">{data.profile.promisesJudged ? `${data.profile.promisesOnTime}/${data.profile.promisesJudged}` : "–"}</dd></div>
+              <div className="rounded-xl border border-line bg-surface-2/50 p-3"><dt className="text-[12px] text-ink-3">Videos, 28 days</dt><dd className="tnum mt-0.5 text-[17px] font-semibold text-ink">{data.profile.videos28}</dd></div>
+              <div className="rounded-xl border border-line bg-surface-2/50 p-3"><dt className="text-[12px] text-ink-3">Last sale</dt><dd className="tnum mt-0.5 text-[17px] font-semibold text-ink">{data.profile.lastSaleLabel ?? "–"}</dd></div>
             </dl>
             <CreatorLinksSection username={username} />
             {focus && <ActionCard username={username} focus={focus} phone={data.phone} canAct={data.canAct} paused={data.paused} onSaved={() => setTick((t) => t + 1)} />}

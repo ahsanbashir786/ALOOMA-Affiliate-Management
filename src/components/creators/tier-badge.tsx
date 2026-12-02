@@ -11,7 +11,7 @@ const STYLE: Record<Tier, string> = {
 /** The creator's tier with its score, e.g. "Gold 86". The tooltip explains how the score adds up. */
 export function TierBadge({ tier, score, why, className }: { tier: Tier; score: number; why?: string; className?: string }) {
   return (
-    <span title={why} className={cn("tnum inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-semibold leading-5 whitespace-nowrap", STYLE[tier], className)}>
+    <span title={why} className={cn("tnum inline-flex items-center gap-1 rounded-md border px-1.5 text-[11.5px] font-semibold leading-5 whitespace-nowrap", STYLE[tier], className)}>
       {tier} <span className="opacity-80">{score}</span>
     </span>
   );

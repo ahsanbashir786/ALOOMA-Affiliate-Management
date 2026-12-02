@@ -19,7 +19,7 @@ export function LineAction({ username, line, all, period }: { username: string; 
   if (PASSIVE.includes(line.action)) {
     return (
       <div>
-        <span className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 text-[13px] font-medium text-ink-3">{Icon && <Icon className="size-3.5" />}{line.action}</span>
+        <span className="inline-flex h-7 items-center gap-1 rounded-lg border border-line px-2 text-[12.5px] font-medium text-ink-3">{Icon && <Icon className="size-3.5" />}{line.action}</span>
         <p className="mt-1 text-[12px] leading-snug text-ink-3">{ACTION_HINT[line.action]}</p>
       </div>
     );
@@ -31,7 +31,7 @@ export function LineAction({ username, line, all, period }: { username: string; 
         data-testid={`act-${username}-${line.pid ?? "none"}`}
         onClick={() => open(username, { action: line.action, status: line.status, product: line.noSample ? null : line.name, productId: line.pid, reason: line.reason, line: line.noSample ? null : statsOf(line), all, period })}
         title={`${ACTION_HINT[line.action]} – click to do it and record it`}
-        className={cn("inline-flex items-center gap-1 rounded-full border border-brand bg-brand/10 px-2.5 py-0.5 text-[13.5px] font-semibold text-brand hover:bg-brand hover:text-white")}
+        className={cn("inline-flex h-7 items-center gap-1 rounded-lg border border-brand/25 bg-brand-soft px-2 text-[12.5px] font-semibold text-brand shadow-elev-1 transition-colors hover:bg-brand hover:text-white")}
       >
         {Icon && <Icon className="size-3.5" />}{line.action} <ArrowRight className="size-3.5" />
       </button>

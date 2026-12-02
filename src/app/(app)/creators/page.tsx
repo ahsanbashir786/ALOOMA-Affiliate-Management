@@ -15,7 +15,7 @@ import { STATUS_HELP, ACTION_HELP, type CreatorStatus } from "@/lib/creators/sta
 import { daysInStage, stageOf, STAGES, STRIP_STAGES } from "@/lib/affiliate/stages";
 import { fmtDayLabel, todayKL } from "@/lib/time";
 import { href, one, type SP } from "@/lib/url";
-import { Badge, buttonClasses, Card, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { buttonClasses, Card, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { DatesPicker } from "@/components/ui/range-picker";
 import { statsOf } from "@/lib/creators/action-messages";
 import { Pagination } from "@/components/ui/pagination";
@@ -24,6 +24,8 @@ import { OpenPanelButton } from "@/components/creators/open-panel-button";
 import { CreatorFilters } from "@/components/creators/creator-filters";
 import { LineAction } from "@/components/creators/line-action";
 import { SkuSampled } from "@/components/creators/sku-sampled";
+import { ChipCount, chipClass } from "@/components/ui/crm";
+import { Status } from "@/components/ui/status";
 import { Avatar } from "@/components/creators/avatar";
 import { TierBadge } from "@/components/creators/tier-badge";
 import { OwnerPicker } from "@/components/creators/owner-picker";
@@ -41,7 +43,7 @@ function StageIcon({ stage }: { stage: string }) {
 
 export const metadata: Metadata = { title: "Creators" };
 const SIZE = 50;
-const COLS = "lg:grid-cols-[250px_minmax(100px,1.2fr)_minmax(64px,0.7fr)_58px_72px_92px_104px_minmax(110px,1.1fr)_minmax(96px,0.9fr)]";
+const COLS = "lg:grid-cols-[minmax(220px,1.25fr)_minmax(90px,1fr)_minmax(56px,0.7fr)_52px_64px_84px_96px_minmax(100px,1.1fr)_minmax(90px,0.9fr)]";
 const TONE: Record<CreatorStatus, "good" | "brand" | "warn" | "critical" | "neutral"> = { Winner: "good", Rising: "good", Steady: "neutral", Slipping: "warn", Quiet: "warn", Silent: "critical", Waiting: "neutral", Posted: "brand", New: "brand", Paused: "neutral" };
 /** Change between now and before, as a percentage and a number: "▲ 12% (+56)". `good` says whether going up is good news. */
 const rmShort = (n: number) => (n <= 0 ? "–" : fmtRM(n));
@@ -76,7 +78,7 @@ function StatusCell({ l }: { l: DirLine }) {
   return (
     <div>
       <span className="inline-flex items-center gap-1.5">
-        <span title={STATUS_HELP[l.status]}><Badge tone={TONE[l.status]}>{l.status}</Badge></span>
+        <span title={STATUS_HELP[l.status]}><Status tone={TONE[l.status]}>{l.status}</Status></span>
         {l.prev28 > 0 && l.gmv28 !== l.prev28 && (
           <span className={cn("tnum text-[12px] font-semibold", l.gmv28 > l.prev28 ? "text-good" : "text-critical")} title={`Last 28 days RM ${Math.round(l.gmv28).toLocaleString("en-MY")} vs RM ${Math.round(l.prev28).toLocaleString("en-MY")} before`}>
             {l.gmv28 > l.prev28 ? "▲" : "▼"} {Math.abs(Math.round((l.gmv28 / l.prev28 - 1) * 100))}%
@@ -96,29 +98,29 @@ function CreatorBlock({ r, staff, canAct, dataEnd }: { r: DirRow; staff: { id: s
   return (
     <div className="flex min-w-0 gap-3">
       <RowCheck username={r.username} />
-      <Avatar name={r.username} size={42} />
+      <Avatar name={r.username} size={36} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-1">
-          <OpenPanelButton username={r.username} className="block min-w-0 truncate text-left text-[15.5px] font-semibold text-ink hover:underline" />
+          <OpenPanelButton username={r.username} className="block min-w-0 truncate text-left text-[14px] font-semibold text-ink hover:text-brand" />
           <a href={`https://www.tiktok.com/@${encodeURIComponent(r.username)}`} target="_blank" rel="noopener noreferrer" aria-label={`Open @${r.username} on TikTok`} title="Open TikTok profile" className="shrink-0 rounded-md p-0.5 text-ink-3 hover:bg-surface-2 hover:text-brand"><ExternalLink className="size-3.5" /></a>
         </div>
-        <p className="tnum flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-ink-3">
+        <p className="tnum flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-ink-3">
+          <TierBadge tier={e.tier} score={e.score} why={e.scoreWhy} />
           {e.followers != null ? <span>{fmtCompact(e.followers)} followers</span> : <span>{r.type ?? "Type unknown"}</span>}
           {e.followers != null && r.type && <span>· {r.type}</span>}
         </p>
-        <p className="mt-1 flex flex-wrap items-center gap-1.5">
-          <TierBadge tier={e.tier} score={e.score} why={e.scoreWhy} />
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-3">
           <OwnerPicker username={r.username} ownerId={e.ownerId} staff={staff} canAct={canAct} />
+          <span title={stageDef.help} data-testid="stage-line"><span className="sr-only">Stage: </span><b className="font-medium text-ink-2">{stageDef.label}</b>{inStage != null ? <span className="tnum"> · {inStage} days</span> : null}</span>
         </p>
-        <p className="mt-1 text-[12px] text-ink-3" title={stageDef.help} data-testid="stage-line">Stage: <b className="font-semibold text-ink-2">{stageDef.label}</b>{inStage != null ? <span className="tnum"> · {inStage} days</span> : null}</p>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[12px] text-ink-3">
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[11.5px] text-ink-3">
           {r.phone && !canAct ? <span>{maskPhone(r.phone)}</span> : r.phone ? <a href={`https://wa.me/${r.phone.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer" title="Opening WhatsApp does not count as contact" className="inline-flex items-center gap-1 hover:text-brand"><MessageCircle className="size-3.5" />{r.phone}</a> : <span>No number</span>}
           <span>· {r.lastContactedOn ? `Contacted ${fmtDayLabel(r.lastContactedOn)}` : "Not contacted"}</span>
         </p>
         {(r.overdue || e.requestsOpen > 0) && (
           <p className="mt-1 flex flex-wrap gap-1.5">
-            {r.overdue && <Badge tone="critical">Promise overdue</Badge>}
-            {e.requestsOpen > 0 && <Badge tone="brand">{e.requestsOpen} sample request{e.requestsOpen === 1 ? "" : "s"}</Badge>}
+            {r.overdue && <Status tone="critical">Promise overdue</Status>}
+            {e.requestsOpen > 0 && <Status tone="brand">{e.requestsOpen} sample request{e.requestsOpen === 1 ? "" : "s"}</Status>}
           </p>
         )}
       </div>
@@ -174,7 +176,7 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Creators at a glance" data-testid="creator-kpis">
-        <StatTile icon={Users} label="Creators" value={ov.creators.toLocaleString("en-MY")} note={`${goldN} Gold · ${ov.tiers.Silver} Silver`} change={ov.newCreators28 > 0 ? <span className="tnum rounded-full bg-good-soft px-1.5 py-0.5 text-[11.5px] font-semibold text-good">+{ov.newCreators28.toLocaleString("en-MY")} new</span> : undefined} href="/creators?sort=recent" />
+        <StatTile icon={Users} label="Creators" value={ov.creators.toLocaleString("en-MY")} note={`${goldN} Gold · ${ov.tiers.Silver} Silver`} change={ov.newCreators28 > 0 ? <span className="tnum rounded-md bg-good-soft px-1.5 text-[11.5px] leading-5 font-semibold text-good">+{ov.newCreators28.toLocaleString("en-MY")} new</span> : undefined} href="/creators?sort=recent" />
         <StatTile icon={TrendingUp} tone="good" label="Selling (28 Days)" value={ov.sellers28.toLocaleString("en-MY")} note="sold in the last 28 days" change={<ChangePill now={ov.sellers28} before={ov.sellersPrev} />} href="/creators?sort=lately" />
         <StatTile icon={Wallet} tone="good" label="Sales (28 Days)" value={`RM ${fmtCompact(ov.gmv28)}`} note="vs the 28 days before" change={<ChangePill now={ov.gmv28} before={ov.prev28 > 0 ? ov.prev28 : null} />} href="/creators?sort=lately" />
         <StatTile icon={ListTodo} tone="warn" label="Actions To Do" value={ov.todoLines.toLocaleString("en-MY")} note={`${ov.todoCreators.toLocaleString("en-MY")} creators · ${ov.silentLines} silent`} change={<ChangePill now={ov.todoLines} before={cmp?.todo ?? null} good="down" />} href="/creators?action=todo" />
@@ -183,16 +185,16 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
 
       {opts.sent && (
         <p className="-mb-2 flex items-center gap-2 text-[13px] text-ink-2" data-testid="sent-filter">
-          <span className="rounded-full border border-brand/40 bg-brand-soft px-3 py-1 font-medium text-brand">Samples sent {fmtDayLabel(opts.sent.start)} – {fmtDayLabel(opts.sent.end)}</span>
+          <span className={chipClass(true)}>Samples sent {fmtDayLabel(opts.sent.start)} – {fmtDayLabel(opts.sent.end)}</span>
           <Link href={href("/creators", { ...pageFilters, sfrom: undefined, sto: undefined, page: undefined })} scroll={false} className="text-[12.5px] font-semibold text-ink-3 hover:text-brand">Clear</Link>
         </p>
       )}
-      <nav aria-label="Stage" className="flex flex-wrap gap-2" data-testid="stage-strip">
-        <Link href={href("/creators", { ...pageFilters, stage: undefined, page: undefined })} scroll={false} aria-current={!opts.stage ? "page" : undefined} className={cn("inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-medium transition-colors", !opts.stage ? "border-brand/40 bg-brand-soft text-brand" : "border-line bg-surface text-ink-2 hover:bg-surface-2")}>All Stages</Link>
+      <nav aria-label="Stage" className="flex flex-wrap gap-1.5" data-testid="stage-strip">
+        <Link href={href("/creators", { ...pageFilters, stage: undefined, page: undefined })} scroll={false} aria-current={!opts.stage ? "page" : undefined} className={chipClass(!opts.stage)}>All Stages</Link>
         {STAGES.filter((x) => STRIP_STAGES.includes(x.key) || opts.stage === x.key).map((x) => (
           <Link key={x.key} href={href("/creators", { ...pageFilters, stage: x.key, page: undefined })} scroll={false} title={x.help} aria-current={opts.stage === x.key ? "page" : undefined}
-            className={cn("inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-medium transition-colors", opts.stage === x.key ? "border-brand/40 bg-brand-soft text-brand" : "border-line bg-surface text-ink-2 hover:bg-surface-2")}>
-            <StageIcon stage={x.key} />{x.label}<span className="tnum text-[12.5px] text-ink-3">{dir.stageCounts[x.key].toLocaleString("en-MY")}</span>
+            className={chipClass(opts.stage === x.key)}>
+            <StageIcon stage={x.key} />{x.label}<ChipCount n={dir.stageCounts[x.key]} />
           </Link>
         ))}
       </nav>
@@ -214,19 +216,19 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
           <EmptyState title="No creators match" description="Clear a filter to see more." />
         ) : (
           <>
-            <div className={cn("hidden gap-x-3 border-b border-line px-5 py-2.5 text-[13px] font-medium text-ink-3 lg:grid", COLS)}>
+            <div className={cn("hidden gap-x-3 border-b border-line bg-surface-2/60 px-5 py-2 text-[11.5px] font-medium tracking-wide text-ink-3 lg:grid", COLS)}>
               <span className="flex items-center gap-2"><SelectAllPage />Creator</span><span>Product</span><span>SKU Sampled</span>{head("Orders", "orders_asc", "orders")}{head("Videos", "videos_all_asc", "videos_all")}{head("GMV", "linegmv_asc", "linegmv")}{head("Total GMV", "gmv_asc", "gmv")}<span>Status</span><span>Action</span>
             </div>
             <ul className="divide-y divide-line">
               {dir.rows.map((r) => (
-                <li key={r.username} data-testid={`dir-${r.username}`} className="px-5 py-4">
+                <li key={r.username} data-testid={`dir-${r.username}`} className="px-5 py-3.5 transition-colors hover:bg-surface-2/40">
                   <div className={cn("hidden gap-x-3 gap-y-3 lg:grid", COLS)}>
                     <div style={{ gridColumn: 1, gridRow: `1 / span ${r.lines.length}` }}><CreatorBlock r={r} staff={staff} canAct={canAct} dataEnd={dir.dataEnd} /></div>
                     {r.lines.map((l, i) => (
                       <Fragment key={l.pid ?? `n${i}`}>
                         <div data-testid="dir-line" className={cn("col-start-2 col-end-7 grid grid-cols-subgrid items-start gap-x-3", i > 0 && "border-t border-dashed border-line pt-3")} style={{ gridRow: i + 1 }}>
                           <div className="min-w-0">
-                            <p className={cn("text-[14.5px] leading-snug", l.noSample ? "text-ink-3" : "font-medium text-ink")} title={l.name}>{l.name}</p>
+                            <p className={cn("text-[13.5px] leading-snug", l.noSample ? "text-ink-3" : "font-medium text-ink")} title={l.name}>{l.name}</p>
                           </div>
                           <div className="min-w-0"><SkuSampled l={l} /></div>
                           <Orders l={l} /><Videos l={l} /><Gmv l={l} />
@@ -237,7 +239,7 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
                       </Fragment>
                     ))}
                     <div className="tnum min-w-0" style={{ gridColumn: 7, gridRow: `1 / span ${r.lines.length}` }}>
-                      <p className="text-[16px] font-semibold whitespace-nowrap text-ink">{rmShort(r.gmvAll)}</p>
+                      <p className="text-[15px] font-semibold whitespace-nowrap text-ink">{rmShort(r.gmvAll)}</p>
                       <div className="mt-1 w-24" title="Weekly sales, last 8 weeks"><Sparkline values={r.extra!.weeks} tone={r.extra!.gmv28 >= r.extra!.prev28 ? "good" : "critical"} label="Weekly sales, last 8 weeks" /></div>
                     </div>
                   </div>

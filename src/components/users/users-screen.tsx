@@ -210,9 +210,9 @@ export function UsersScreen({ users, roles, readOnlyLogins, meId }: { users: U[]
   const [tab, setTab] = useState<"users" | "roles" | "readonly">("users");
   return (
     <div className="space-y-5">
-      <div className="inline-flex gap-0.5 rounded-lg bg-ink/[0.045] p-0.5" role="tablist" aria-label="Users or roles">
+      <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-ink/[0.045] p-0.5" role="tablist" aria-label="Users or roles">
         {([["users", "Users", Users, users.length], ["roles", "Roles & Permissions", ShieldCheck, roles.length], ["readonly", "Read-Only Access", Eye, readOnlyLogins.length]] as const).map(([k, l, Icon, n]) => (
-          <button key={k} role="tab" aria-selected={tab === k} data-testid={`tab-${k}`} onClick={() => setTab(k)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13.5px] font-medium transition-colors", tab === k ? ACTIVE_PILL : "text-ink-3 hover:text-ink")}>
+          <button key={k} role="tab" aria-selected={tab === k} data-testid={`tab-${k}`} onClick={() => setTab(k)} className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-[13.5px] font-medium whitespace-nowrap transition-colors", tab === k ? ACTIVE_PILL : "text-ink-3 hover:text-ink")}>
             <Icon strokeWidth={1.75} className={cn("size-3.5", tab === k && "text-brand")} />{l}<span className="tnum text-[12px] font-normal text-ink-3">{n}</span>
           </button>
         ))}

@@ -120,7 +120,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     <div>
       <PageHeader title="Settings" subtitle="Connections, people, storage and alerts." description="Connections, people and what each role can open." />
       <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10">
-        <aside className="lg:sticky lg:top-20 lg:self-start">{tabs}</aside>
+        <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">{tabs}</aside>
         <div className="min-w-0">{body}</div>
       </div>
     </div>
