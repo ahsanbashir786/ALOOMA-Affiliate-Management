@@ -10,8 +10,8 @@ export function Avatar({ name, size = 40, className }: { name: string; size?: nu
   return (
     <span
       aria-hidden
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white select-none", className)}
-      style={{ width: size, height: size, background: TONES[h % TONES.length], fontSize: Math.round(size * 0.38) }}
+      className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold select-none", className)}
+      style={{ width: size, height: size, background: `linear-gradient(135deg, color-mix(in oklab, ${TONES[h % TONES.length]} 22%, var(--surface)), color-mix(in oklab, ${TONES[h % TONES.length]} 9%, var(--surface)))`, color: TONES[h % TONES.length], boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${TONES[h % TONES.length]} 18%, transparent)`, fontSize: Math.round(size * 0.36) }}
     >
       {letters}
     </span>

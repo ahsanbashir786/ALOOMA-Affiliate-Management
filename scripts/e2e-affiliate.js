@@ -281,6 +281,16 @@ async function login(p, email) {
   ok(/Creator Outreach/.test(await p.locator("h1").first().innerText()) && /Approve Samples Here/.test(await p.getByTestId("review-card").innerText()), "outreach: named Creator Outreach, with Approve Samples Here next to the calendar");
   ok((await p.getByTestId("date-range").count()) === 1, "outreach: has a calendar");
   { const rates = await p.locator("[data-testid=funnel-rate]").allInnerTexts(); ok(rates.length === 4 && !/of every 100|pts/.test(rates.join(" ")) && /Approval Rate/.test(rates.join(" ")), "outreach: each conversion rate is short (no sentence, no \"pts\"); a change shows as \"was x%\""); }
+  { // Board: every stage as a read-only column (nothing can be dragged past the sample rules); one search for creator or product.
+    await p.goto(BASE + "/affiliate/outreach?stage=shipped", { waitUntil: "networkidle" });
+    await p.getByTestId("layout-board").click(); await p.waitForURL(/layout=board/); await p.waitForLoadState("networkidle");
+    const cols = await p.getByTestId("board-column").count(), drag = await p.locator("[draggable=true]").count();
+    ok(cols === 5 && drag === 0, `outreach: the board shows the five sample stages, read-only (${cols} columns, ${drag} draggable)`);
+    await p.getByTestId("layout-table").click(); await p.waitForURL((u) => !/layout=board/.test(u.toString())); await p.waitForLoadState("networkidle");
+    await p.getByTestId("stage-search").fill("zz-no-such-creator"); await p.waitForURL(/sq=/); await p.waitForLoadState("networkidle");
+    ok((await p.getByTestId("sample-card").count()) === 0 && /Nothing matches/.test(await p.locator("main").innerText()), "outreach: the stage search narrows the list and says when nothing matches");
+    await p.goto(BASE + "/affiliate/outreach", { waitUntil: "networkidle" });
+  }
   { const ft = await p.getByTestId("funnel").innerText(); ok(["Sample Requested", "Approved", "Delivered", "Posted Content", "Generated Sales"].every((x) => ft.includes(x)), "outreach: conversion funnel from our own data (requested → approved → delivered → posted → sales)"); }
   { const rows = await p.locator("[data-testid=more-row]").count(), offers = await p.locator("[data-testid=offer-next]").count();
     ok(rows > 0 && rows === offers && !/Not offered yet/.test(await p.getByTestId("more-samples").innerText()), `outreach: own affiliates each come with what to offer next, from real co-selling (${rows} shown)`);

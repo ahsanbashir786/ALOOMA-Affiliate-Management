@@ -29,7 +29,10 @@ function Mark({ text, q }: { text: string; q: string }) {
 }
 
 /** Ctrl/⌘+K: jump to any screen, open a product, or open any creator's panel from anywhere. */
-export function CommandPalette() {
+/** Opens the search from anywhere (the sidebar button sends this). */
+export const OPEN_SEARCH = "open-search";
+
+export function CommandPalette({ bar = true }: { bar?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [reply, setReply] = useState<Reply | null>(null);
@@ -43,6 +46,11 @@ export function CommandPalette() {
 
   const close = () => { setOpen(false); setQ(""); };
   const show = () => { setRecent(readRecent()); setOpen(true); };
+  useEffect(() => {
+    const o = () => { setRecent(readRecent()); setOpen(true); };
+    window.addEventListener(OPEN_SEARCH, o);
+    return () => window.removeEventListener(OPEN_SEARCH, o);
+  }, []);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -91,9 +99,9 @@ export function CommandPalette() {
 
   return (
     <>
-      <button onClick={show} className="mr-1 hidden h-8 w-56 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink-3 transition-colors hover:border-line-strong sm:flex" aria-label="Search">
+      {bar && <button onClick={show} className="mr-1 hidden h-8 w-56 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink-3 transition-colors hover:border-line-strong sm:flex" aria-label="Search">
         <Search strokeWidth={1.75} className="size-3.5" /> <span className="flex-1 text-left">Search</span> <kbd className="rounded border border-line bg-surface-2 px-1 font-sans text-[11px]">Ctrl K</kbd>
-      </button>
+      </button>}
       <button onClick={show} className="flex size-8 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-ink/[0.05] hover:text-ink sm:hidden" aria-label="Search"><Search strokeWidth={1.75} className="size-4" /></button>
       {open && (
         <div className="fixed inset-0 z-[60] flex items-start justify-center px-3 pt-[9vh] sm:px-4" role="dialog" aria-modal="true" aria-label="Search" data-testid="search-palette">
