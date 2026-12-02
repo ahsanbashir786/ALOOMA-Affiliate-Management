@@ -8,6 +8,7 @@ import { Person, Popover } from "@/components/execution/ui";
 import { Button, Input, Select } from "@/components/ui/primitives";
 import { PERMISSIONS, PERMISSION_GROUPS, type PermissionKey } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { ACTIVE_PILL } from "@/components/ui/tab-links";
 import { InfoTip } from "@/components/ui/info-tip";
 
 type U = { id: string; name: string; email: string; roleId: string; active: boolean; lastLoginAt: string | null };
@@ -55,38 +56,45 @@ function UserRow({ u, roles, isMe }: { u: U; roles: R[]; isMe: boolean }) {
   const [pw, pwAction, pwPending] = useActionState(resetPassword, undefined);
   const login = lastLogin(u.lastLoginAt);
   return (
-    <li data-testid="user-row" className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4", !u.active && "bg-surface-2/50")}>
-      <Person name={u.name} size={38} />
-      <div className="min-w-0 flex-1 basis-48">
-        <p className="flex items-center gap-2 text-[15px] font-semibold text-ink">{u.name}{isMe && <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11.5px] font-semibold text-brand-strong">You</span>}</p>
-        <p className="truncate text-[13px] text-ink-3">{u.email}</p>
-      </div>
-      <div className="w-36 shrink-0 text-[13px]" data-testid="last-login">
-        <p className="text-[13px] font-medium text-ink-3">Last Login</p>
-        <p className={cn("font-medium", login.sub ? "text-ink" : "text-ink-3")}>{login.text}</p>
-        {login.sub && <p className="text-[12px] text-ink-3">{login.sub}</p>}
-      </div>
-      <label className="flex items-center gap-2 text-[13px] text-ink-3">Role
-        <Select aria-label={`Role of ${u.name}`} value={u.roleId} disabled={pending} onChange={(e) => start(async () => setMsg(await updateUser(u.id, { roleId: e.target.value })))} className="h-9 text-[14px] text-ink">
+    <tr data-testid="user-row" className={cn("border-t border-line align-middle", !u.active && "bg-surface-2/60")}>
+      <td className="py-2.5 pr-3 pl-5">
+        <div className="flex items-center gap-3">
+          <Person name={u.name} size={30} />
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">{u.name}{isMe && <span className="rounded bg-surface-2 px-1.5 text-[11px] font-medium text-ink-3">You</span>}</p>
+            <p className="truncate text-[12.5px] text-ink-3">{u.email}</p>
+          </div>
+        </div>
+      </td>
+      <td className="px-3 py-2.5">
+        <Select aria-label={`Role of ${u.name}`} value={u.roleId} disabled={pending} onChange={(e) => start(async () => setMsg(await updateUser(u.id, { roleId: e.target.value })))} className="h-8 w-44 text-[13px]">
           {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </Select>
-      </label>
-      <Popover align="right" trigger={<span className="inline-flex h-9 items-center rounded-lg border border-line-strong bg-surface px-3 text-[13.5px] font-medium text-ink hover:bg-surface-2">Reset Password</span>}>
-        <form action={pwAction} className="w-64 space-y-2 p-2">
-          <input type="hidden" name="id" value={u.id} />
-          <Input name="password" type="text" minLength={8} required placeholder="New temporary password" />
-          <Button type="submit" variant="primary" size="sm" disabled={pwPending} className="w-full">Save Password</Button>
-          <Feedback state={pw} />
-        </form>
-      </Popover>
-      <div className="flex items-center gap-2.5" title={isMe ? "You can't deactivate yourself" : u.active ? "Switch off to stop this person signing in" : "Switch on to let this person sign in"}>
-        <span data-testid="user-status" className={cn("inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-semibold", u.active ? "bg-good-soft text-good" : "bg-surface-2 text-ink-3")}>
-          <span className={cn("size-1.5 rounded-full", u.active ? "bg-good" : "bg-ink-3")} />{u.active ? "Active" : "Inactive"}
-        </span>
-        <Switch on={u.active} disabled={pending || isMe} label={`${u.active ? "Deactivate" : "Reactivate"} ${u.name}`} testId="user-toggle" onChange={() => start(async () => setMsg(await updateUser(u.id, { active: !u.active })))} />
-      </div>
-      {msg && <div className="basis-full"><Feedback state={msg} /></div>}
-    </li>
+        {msg && <div className="mt-1"><Feedback state={msg} /></div>}
+      </td>
+      <td className="px-3 py-2.5 text-[13px]" data-testid="last-login">
+        <p className={login.sub ? "text-ink" : "text-ink-3"}>{login.text}</p>
+        {login.sub && <p className="text-[12px] text-ink-3">{login.sub}</p>}
+      </td>
+      <td className="px-3 py-2.5">
+        <div className="flex items-center gap-2.5" title={isMe ? "You can't deactivate yourself" : u.active ? "Switch off to stop this person signing in" : "Switch on to let this person sign in"}>
+          <Switch on={u.active} disabled={pending || isMe} label={`${u.active ? "Deactivate" : "Reactivate"} ${u.name}`} testId="user-toggle" onChange={() => start(async () => setMsg(await updateUser(u.id, { active: !u.active })))} />
+          <span data-testid="user-status" className={cn("inline-flex items-center gap-1.5 text-[12.5px]", u.active ? "text-ink-2" : "text-ink-3")}>
+            <span className={cn("size-1.5 rounded-full", u.active ? "bg-good" : "bg-ink-3")} />{u.active ? "Active" : "Inactive"}
+          </span>
+        </div>
+      </td>
+      <td className="py-2.5 pr-5 pl-3 text-right">
+        <Popover align="right" trigger={<span className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-ink-2 hover:bg-ink/[0.05] hover:text-ink">Reset Password</span>}>
+          <form action={pwAction} className="w-64 space-y-2 p-2">
+            <input type="hidden" name="id" value={u.id} />
+            <Input name="password" type="text" minLength={8} required placeholder="New temporary password" />
+            <Button type="submit" variant="primary" size="sm" disabled={pwPending} className="w-full">Save Password</Button>
+            <Feedback state={pw} />
+          </form>
+        </Popover>
+      </td>
+    </tr>
   );
 }
 
@@ -100,7 +108,7 @@ function RoleHeader({ r, roles }: { r: R; roles: R[] }) {
     <th scope="col" className="min-w-36 px-3 py-3 text-left align-bottom" data-testid="role-head" data-role={r.key}>
       <div className="flex items-start justify-between gap-1">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[14.5px] font-semibold text-ink">{r.isAdmin && <Lock className="size-3.5 text-ink-3" />}<span className="truncate">{r.name}</span></p>
+          <p className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">{r.isAdmin && <Lock className="size-3.5 text-ink-3" />}<span className="truncate">{r.name}</span></p>
           <p className="mt-0.5 flex items-center gap-1 text-[12px] font-normal text-ink-3"><Users className="size-3" />{r.people} {r.people === 1 ? "person" : "people"}</p>
         </div>
         {!r.isAdmin && (
@@ -124,8 +132,8 @@ function RoleHeader({ r, roles }: { r: R; roles: R[] }) {
 function Switch({ on, disabled, label, onChange, testId }: { on: boolean; disabled?: boolean; label: string; onChange: () => void; testId?: string }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} data-testid={testId} disabled={disabled} onClick={onChange}
-      className={cn("relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed", on ? "bg-brand" : "bg-line-strong", disabled && on && "opacity-55")}>
-      <span className={cn("inline-block size-4.5 rounded-full bg-white shadow transition-transform", on ? "translate-x-[22px]" : "translate-x-[3px]")} />
+      className={cn("relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed", on ? "bg-brand" : "bg-line-strong", disabled && on && "opacity-50")}>
+      <span className={cn("inline-block size-4 rounded-full bg-white shadow-sm transition-transform", on ? "translate-x-[18px]" : "translate-x-0.5")} />
     </button>
   );
 }
@@ -149,7 +157,7 @@ function RolesTab({ roles }: { roles: R[] }) {
   return (
     <div className="space-y-4" data-testid="roles-tab">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="flex items-center gap-1.5 text-[15px] font-semibold text-ink">Roles<InfoTip>Choose which screens each role can open. Everyone still sees the whole menu; a screen their role cannot open shows a Permission Denied page. Admin always has everything.</InfoTip></p>
+        <p className="flex items-center gap-1.5 text-[14px] font-semibold text-ink">Roles<InfoTip>Choose which screens each role can open. Everyone still sees the whole menu; a screen their role cannot open shows a Permission Denied page. Admin always has everything.</InfoTip></p>
         {!adding && <Button variant="primary" data-testid="new-role" onClick={() => setAdding(true)}><Plus className="size-4" />New Role</Button>}
       </div>
       {adding && (
@@ -161,7 +169,7 @@ function RolesTab({ roles }: { roles: R[] }) {
         </form>
       )}
       {err && <p role="alert" className="flex items-center gap-1.5 rounded-lg bg-critical-soft px-3.5 py-2.5 text-[13.5px] text-critical"><AlertCircle className="size-4" />{err}</p>}
-      <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-card">
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
         <table className="w-full min-w-[720px] border-collapse text-[14px]">
           <thead>
             <tr className="border-b border-line bg-surface-2/50">
@@ -186,10 +194,10 @@ function FragmentGroup({ group, roles, state, toggle }: { group: string; roles: 
       <tr className="bg-surface-2/40"><td colSpan={roles.length + 1} className="sticky left-0 px-5 py-2 text-[13px] font-medium text-ink-3">{group}</td></tr>
       {PERMISSIONS.filter((p) => p.group === group).map((p) => (
         <tr key={p.key} className="border-t border-line" data-testid="perm-row" data-perm={p.key}>
-          <th scope="row" className="sticky left-0 z-10 bg-surface px-5 py-3 text-left font-normal"><p className="font-medium text-ink">{p.label}</p><p className="mt-0.5 max-w-md text-[12.5px] text-ink-3">{p.help}</p></th>
+          <th scope="row" className="sticky left-0 z-10 bg-surface px-5 py-2.5 text-left font-normal"><p className="text-[13.5px] font-medium text-ink">{p.label}</p><p className="mt-0.5 max-w-md text-[12px] text-ink-3">{p.help}</p></th>
           {roles.map((r) => {
             const on = r.isAdmin || (state[r.id] ?? []).includes(p.key);
-            return <td key={r.id} className="px-3 py-3"><Switch on={on} disabled={r.isAdmin} label={`${r.name}: ${p.label}`} testId={`sw-${r.key}-${p.key}`} onChange={() => toggle(r, p.key)} /></td>;
+            return <td key={r.id} className="px-3 py-2.5"><Switch on={on} disabled={r.isAdmin} label={`${r.name}: ${p.label}`} testId={`sw-${r.key}-${p.key}`} onChange={() => toggle(r, p.key)} /></td>;
           })}
         </tr>
       ))}
@@ -202,21 +210,26 @@ export function UsersScreen({ users, roles, readOnlyLogins, meId }: { users: U[]
   const [tab, setTab] = useState<"users" | "roles" | "readonly">("users");
   return (
     <div className="space-y-5">
-      <div className="inline-flex rounded-lg border border-line-strong bg-surface p-0.5" role="tablist" aria-label="Users or roles">
+      <div className="inline-flex gap-0.5 rounded-lg bg-ink/[0.045] p-0.5" role="tablist" aria-label="Users or roles">
         {([["users", "Users", Users, users.length], ["roles", "Roles & Permissions", ShieldCheck, roles.length], ["readonly", "Read-Only Access", Eye, readOnlyLogins.length]] as const).map(([k, l, Icon, n]) => (
-          <button key={k} role="tab" aria-selected={tab === k} data-testid={`tab-${k}`} onClick={() => setTab(k)} className={cn("inline-flex h-9 items-center gap-2 rounded-md px-4 text-[14px] font-medium", tab === k ? "bg-brand-soft text-brand-strong" : "text-ink-2 hover:bg-surface-2")}>
-            <Icon className="size-4" />{l}<span className="tnum rounded-full bg-surface px-1.5 text-[12.5px] text-ink-3">{n}</span>
+          <button key={k} role="tab" aria-selected={tab === k} data-testid={`tab-${k}`} onClick={() => setTab(k)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13.5px] font-medium transition-colors", tab === k ? ACTIVE_PILL : "text-ink-3 hover:text-ink")}>
+            <Icon strokeWidth={1.75} className={cn("size-3.5", tab === k && "text-brand")} />{l}<span className="tnum text-[12px] font-normal text-ink-3">{n}</span>
           </button>
         ))}
       </div>
       {tab === "users" ? (
-        <div className="space-y-5">
-          <section className="rounded-2xl border border-line bg-surface p-5 shadow-card">
-            <h2 className="mb-3 flex items-center gap-2 text-[16px] font-semibold text-ink"><UserPlus className="size-5 text-ink-3" />Add A Team Member</h2>
+        <div className="space-y-4">
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <h2 className="mb-3 flex items-center gap-2 text-[14px] font-semibold text-ink"><UserPlus strokeWidth={1.75} className="size-4 text-ink-3" />Add A Team Member</h2>
             <NewUserForm roles={roles} />
           </section>
-          <section className="rounded-2xl border border-line bg-surface shadow-card">
-            <ul className="divide-y divide-line">{users.map((u) => <UserRow key={u.id} u={u} roles={roles} isMe={u.id === meId} />)}</ul>
+          <section className="overflow-x-auto rounded-xl border border-line bg-surface">
+            <table className="w-full min-w-[760px] text-left">
+              <thead><tr className="text-[12px] text-ink-3">
+                <th className="py-2 pr-3 pl-5 font-medium">Member</th><th className="px-3 py-2 font-medium">Role</th><th className="px-3 py-2 font-medium">Last Login</th><th className="px-3 py-2 font-medium">Status</th><th className="py-2 pr-5 pl-3" />
+              </tr></thead>
+              <tbody>{users.map((u) => <UserRow key={u.id} u={u} roles={roles} isMe={u.id === meId} />)}</tbody>
+            </table>
           </section>
         </div>
       ) : tab === "roles" ? <RolesTab roles={roles} /> : <ReadOnlyAccess logins={readOnlyLogins} />}

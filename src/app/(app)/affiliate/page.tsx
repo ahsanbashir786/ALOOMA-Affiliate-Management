@@ -46,16 +46,13 @@ export default async function CommandPage({ searchParams }: { searchParams: Prom
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Dashboard"
         description="How your affiliate sales are doing, why, and where to act. Charts show the last 12 weeks. The headline numbers use the dates you choose, compared with the same number of days just before. Creator stages are as of today."
+        subtitle={<p data-testid="date-line"><span className="font-medium text-ink-2">{fmtDayLabel(w.start)} – {fmtFullDay(w.end)}</span> · {w.days} day{w.days === 1 ? "" : "s"} · compared with {fmtDayLabel(w.prevStart)} – {fmtDayLabel(w.prevEnd)}{w.moved && <span> · data ends {fmtDayLabel(w.end)}</span>}</p>}
         actions={<DatesPicker from={range?.start ?? ""} to={range?.end ?? ""} today={todayKL()} emptyLabel="Last 28 Days" emptyKey="custom" />}
       />
-      <p className="-mt-3 text-[13px] text-ink-3" data-testid="date-line">
-        <b className="font-semibold text-ink-2">{fmtDayLabel(w.start)} – {fmtFullDay(w.end)}</b> · {w.days} day{w.days === 1 ? "" : "s"} · vs {fmtDayLabel(w.prevStart)} – {fmtDayLabel(w.prevEnd)}
-        {w.moved && <span> · data ends {fmtDayLabel(w.end)}</span>}
-      </p>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="kpis">
         <KpiCard icon="sales" tone="good" testId="kpi-sales" label="Affiliate Sales" value={fmtRM(now.sales)} now={now.sales} before={before.sales} values={series((x) => x.sales)} money />
@@ -69,7 +66,7 @@ export default async function CommandPage({ searchParams }: { searchParams: Prom
         <div className="px-5 pb-5"><SalesVideosChart weeks={weeks} shaded={Math.min(12, Math.ceil(w.days / 7))} /></div>
       </Card>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card>
           <CardHeader title="Sales By Video Age" description="Each bar is one week of sales, split by how old the video was when it sold. A growing dark or orange part means sales lean on old videos." />
           <div className="px-5 pb-5"><AgeStack weeks={weeks} /></div>

@@ -29,17 +29,6 @@ export const dynamic = "force-dynamic";
 type Tab = "connection" | "users" | "storage" | "alerts";
 const TABS: Tab[] = ["connection", "users", "storage", "alerts"];
 
-function Soon({ icon: Icon, title, items }: { icon: React.ComponentType<{ className?: string }>; title: string; items: string[] }) {
-  return (
-    <div className="grid place-items-center rounded-2xl border border-dashed border-line-strong bg-surface px-6 py-16 text-center" data-testid="settings-soon">
-      <span className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-brand"><Icon className="size-7" /></span>
-      <h2 className="mt-5 text-[20px] font-semibold text-ink">{title}</h2>
-      <p className="mt-1 text-[14.5px] text-ink-3">Coming later. This is where it will live:</p>
-      <ul className="mt-4 space-y-1.5 text-[14px] text-ink-2">{items.map((i) => <li key={i}>{i}</li>)}</ul>
-    </div>
-  );
-}
-
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   // The screen opens for anyone who may use at least one of its parts; the other parts show Permission Denied.
   const user = await requireUser();
@@ -52,7 +41,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const first = canConn ? "/settings?tab=connection" : "/settings?tab=users";
 
   const tabs = (
-    <TabLinks label="Settings sections" items={[
+    <TabLinks size="vertical" label="Settings sections" items={[
       { href: "/settings?tab=connection", label: "Connection", icon: Plug, active: tab === "connection", locked: !canConn, testId: "settings-tab-connection" },
       { href: "/settings?tab=users", label: "User Management", icon: Users, active: tab === "users", locked: !canUsers, testId: "settings-tab-users" },
       { href: "/settings?tab=storage", label: "Storage", icon: HardDrive, active: tab === "storage", locked: !canConn, testId: "settings-tab-storage" },
@@ -94,30 +83,30 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         ]} />
         {src === "shop" ? (
           <>
-            {shopMsg && <p role="status" className="rounded-lg border border-line-strong bg-surface-2 px-4 py-3 text-[14px] text-ink" data-testid="tiktok-msg">{shopMsg}</p>}
+            {shopMsg && <p role="status" className="rounded-lg border border-line bg-surface px-4 py-2.5 text-[13.5px] text-ink" data-testid="tiktok-msg">{shopMsg}</p>}
             <Card>
               <CardHeader title="TikTok Shop connection" description="Read-only access to orders, products, returns, videos, LIVE and samples." />
-              <div className="border-t border-line p-5">
+              <div className="border-t border-line px-5 py-4">
                 <TikTokActions v={{ configured: !!cfg, hasAuthLink: !!(cfg?.authUrl || cfg?.serviceId), connected: tt.connected, sellerName: tt.sellerName, shopName: tt.shopName, region: tt.region, scopes: tt.scopes, connectedLabel: tt.connectedAt ? fmtDayLabel(dayKL(tt.connectedAt)) : null, expiresLabel: tt.accessExpiresAt ? fmtDayLabel(dayKL(new Date(tt.accessExpiresAt * 1000))) : null }} />
               </div>
             </Card>
           </>
         ) : src === "shopee" ? (
           <>
-            {shopeeMsg && <p role="status" className="rounded-lg border border-line-strong bg-surface-2 px-4 py-3 text-[14px] text-ink" data-testid="shopee-msg">{shopeeMsg}</p>}
+            {shopeeMsg && <p role="status" className="rounded-lg border border-line bg-surface px-4 py-2.5 text-[13.5px] text-ink" data-testid="shopee-msg">{shopeeMsg}</p>}
             <Card>
               <CardHeader title="Shopee connection" description="Read-only access to your Shopee shop through the Shopee Open Platform. What is read, and when, is in Data Sync → Shopee." />
-              <div className="border-t border-line p-5">
+              <div className="border-t border-line px-5 py-4">
                 <ShopeeActions v={{ configured: !!shopeeCfg, connected: shopee.connected, env: shopeeCfg?.env ?? "sandbox", shopName: shopee.shopName, shopId: shopee.shopIds[0] ?? null, region: shopee.region, connectedLabel: shopee.connectedAt ? fmtDayLabel(dayKL(shopee.connectedAt)) : null, accessLabel: shopee.accessExpiresAt ? fmtDayLabel(dayKL(new Date(shopee.accessExpiresAt * 1000))) : null, refreshLabel: shopee.refreshExpiresAt ? fmtDayLabel(dayKL(new Date(shopee.refreshExpiresAt * 1000))) : null, redirectUri: shopeeRedirect, redirectDomain: shopeeRedirect.replace(/\/api\/shopee\/callback$/, "") }} />
               </div>
             </Card>
           </>
         ) : (
           <>
-            {adsMsg && <p role="status" className="rounded-lg border border-line-strong bg-surface-2 px-4 py-3 text-[14px] text-ink" data-testid="tiktok-ads-msg">{adsMsg}</p>}
+            {adsMsg && <p role="status" className="rounded-lg border border-line bg-surface px-4 py-2.5 text-[13.5px] text-ink" data-testid="tiktok-ads-msg">{adsMsg}</p>}
             <Card>
               <CardHeader title="TikTok Ads connection" description="GMV Max campaigns, creatives and daily results, from TikTok API for Business. A separate login from TikTok Shop." />
-              <div className="border-t border-line p-5">
+              <div className="border-t border-line px-5 py-4">
                 <TikTokAdsActions v={{ configured: !!adsCfg, connected: ads.connected, connectedLabel: ads.connectedAt ? fmtDayLabel(dayKL(ads.connectedAt)) : null, accounts: accountList, shops: shops[0]?.n ?? 0, permissions: ads.scopes.length, redirectUri: redirect }} />
               </div>
             </Card>
@@ -128,10 +117,12 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     );
   }
   return (
-    <div className="space-y-6">
-      <PageHeader title="Settings" description="Connections, people and what each role can open." />
-      {tabs}
-      {body}
+    <div>
+      <PageHeader title="Settings" subtitle="Connections, people, storage and alerts." description="Connections, people and what each role can open." />
+      <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10">
+        <aside className="lg:sticky lg:top-20 lg:self-start">{tabs}</aside>
+        <div className="min-w-0">{body}</div>
+      </div>
     </div>
   );
 }

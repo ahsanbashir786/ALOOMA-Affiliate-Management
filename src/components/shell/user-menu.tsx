@@ -29,12 +29,12 @@ export function UserMenu({
       <button
         onClick={() => setOpen((o) => !o)}
         aria-label="Account menu"
-        className="flex size-9 items-center justify-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand-strong"
+        className="ml-1 flex size-7 items-center justify-center rounded-full bg-ink text-[11px] font-semibold text-surface"
       >
         {initials(name)}
       </button>
       {open && (
-        <div className="absolute top-11 right-0 z-50 w-64 rounded-xl border border-line bg-surface p-2 shadow-pop">
+        <div className="absolute top-10 right-0 z-50 w-64 rounded-xl border border-line bg-surface p-2 shadow-pop">
           <div className="px-3 py-2">
             <p className="text-[14px] font-semibold text-ink">{name}</p>
             <p className="truncate text-[13px] text-ink-3">{email}</p>

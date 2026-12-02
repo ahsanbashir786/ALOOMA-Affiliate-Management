@@ -2,7 +2,6 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { NAV } from "@/components/shell/nav";
 import { InfoTip } from "./info-tip";
 
 export function Card({
@@ -12,7 +11,7 @@ export function Card({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("min-w-0 rounded-lg border border-line bg-surface shadow-card", className)}
+      className={cn("min-w-0 rounded-xl border border-line bg-surface shadow-card", className)}
       {...props}
     >
       {children}
@@ -32,37 +31,39 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3 px-4 pt-4 pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-5", className)}>
+    <div className={cn("flex flex-col gap-3 px-4 pt-4 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5", className)}>
       <div className="min-w-0">
-        <h3 className="flex items-center gap-1.5 text-[15px] font-semibold tracking-tight text-ink">{title}{description && <InfoTip label={`About ${typeof title === "string" ? title : "this section"}`}>{description}</InfoTip>}</h3>
+        <h3 className="flex items-center gap-1.5 text-[14px] font-semibold text-ink">{title}{description && <InfoTip label={`About ${typeof title === "string" ? title : "this section"}`}>{description}</InfoTip>}</h3>
       </div>
       {action}
     </div>
   );
 }
 
-/** The menu icon for a screen title, so every page shows the same picture as its menu item. */
-const PAGE_ICON = new Map(NAV.flatMap((g) => g.items).map((i) => [i.label, i.icon] as const));
-
+/**
+ * The title row of every screen: the title (with ⓘ for the longer explanation), an optional one-line subtitle
+ * (dates, counts) and the screen's controls on the right. Where you are is already in the top bar, so no icon here.
+ */
 export function PageHeader({
   title,
   description,
   actions,
-  icon,
+  subtitle,
 }: {
   title: string;
   description?: React.ReactNode;
   actions?: React.ReactNode;
+  subtitle?: React.ReactNode;
+  /** Kept for older callers; screens no longer show an icon next to the title. */
   icon?: React.ComponentType<{ className?: string }>;
 }) {
-  const Icon = icon ?? PAGE_ICON.get(title);
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
-      <div className="flex min-w-0 items-center gap-3">
-        {Icon && <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand" aria-hidden>{React.createElement(Icon, { className: "size-5" })}</span>}
-        <h1 className="flex items-center gap-2 text-[22px] font-semibold tracking-tight text-ink">{title}{description && <InfoTip label={`About ${title}`}>{description}</InfoTip>}</h1>
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0">
+        <h1 className="flex items-center gap-2 text-[22px] leading-7 font-semibold text-ink">{title}{description && <InfoTip label={`About ${title}`}>{description}</InfoTip>}</h1>
+        {subtitle && <div className="mt-1 text-[13px] text-ink-3">{subtitle}</div>}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -77,11 +78,11 @@ export const buttonClasses = ({
   className,
 }: Pick<ButtonProps, "variant" | "size" | "className">) =>
   cn(
-    "inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-colors select-none disabled:pointer-events-none disabled:opacity-50",
-    size === "sm" ? "h-8 px-3 text-[13px]" : "h-9 px-3.5 text-[14px]",
+    "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors select-none disabled:pointer-events-none disabled:opacity-50",
+    size === "sm" ? "h-8 px-2.5 text-[13px]" : "h-9 px-3.5 text-[13.5px]",
     variant === "primary" && "bg-brand text-white hover:bg-brand-strong",
     variant === "secondary" &&
-      "border border-line-strong bg-surface text-ink hover:bg-surface-2 shadow-card",
+      "border border-line-strong bg-surface text-ink hover:bg-surface-2",
     variant === "ghost" && "text-ink-2 hover:bg-surface-2 hover:text-ink",
     variant === "danger" && "border border-line-strong bg-surface text-critical hover:bg-critical-soft",
     className,
@@ -95,7 +96,7 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return (
     <input
       className={cn(
-        "h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-[14px] text-ink placeholder:text-ink-3 focus:border-brand",
+        "h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13.5px] text-ink outline-none transition-shadow placeholder:text-ink-3 focus:border-brand focus:ring-3 focus:ring-brand/15",
         className,
       )}
       {...props}
@@ -107,7 +108,7 @@ export function Select({ className, children, ...props }: React.SelectHTMLAttrib
   return (
     <select
       className={cn(
-        "h-9 rounded-md border border-line-strong bg-surface px-2.5 text-[14px] text-ink focus:border-brand",
+        "h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-[13.5px] text-ink outline-none focus:border-brand focus:ring-3 focus:ring-brand/15",
         className,
       )}
       {...props}
@@ -122,7 +123,7 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
 }
 
 const TONES = {
-  neutral: "bg-surface-2 text-ink-2 border-line",
+  neutral: "bg-surface-2 text-ink-2 border-transparent",
   brand: "bg-brand-soft text-brand-strong border-transparent",
   good: "bg-good-soft text-good border-transparent",
   warn: "bg-warn-soft text-warn border-transparent",
@@ -143,7 +144,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-medium leading-5 whitespace-nowrap",
+        "inline-flex items-center gap-1 rounded-md border px-1.5 text-[12px] font-medium leading-5 whitespace-nowrap",
         TONES[tone],
         className,
       )}
@@ -167,11 +168,11 @@ export function EmptyState({
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
       {icon && (
-        <div className="mb-4 flex size-11 items-center justify-center rounded-full bg-brand-soft text-brand">
+        <div className="mb-3 flex size-10 items-center justify-center rounded-xl border border-line bg-surface-2 text-ink-3">
           {icon}
         </div>
       )}
-      <p className="text-[15px] font-semibold text-ink">{title}</p>
+      <p className="text-[14px] font-semibold text-ink">{title}</p>
       {description && <p className="mt-1 max-w-md text-[13px] text-ink-2">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -186,7 +187,7 @@ export function Th({
   return (
     <th
       className={cn(
-        "sticky top-0 z-[1] border-b border-line bg-surface-2 px-3 py-2.5 text-[13px] font-medium whitespace-nowrap text-ink-2",
+        "sticky top-0 z-[1] border-b border-line bg-surface px-3 py-2 text-[12px] font-medium whitespace-nowrap text-ink-3",
         align === "right" ? "text-right" : "text-left",
         className,
       )}
@@ -202,7 +203,7 @@ export function Td({
   return (
     <td
       className={cn(
-        "border-b border-line px-3 py-2.5 text-[13.5px] text-ink",
+        "border-b border-line px-3 py-2 text-[13px] text-ink",
         align === "right" && "tnum text-right whitespace-nowrap",
         className,
       )}

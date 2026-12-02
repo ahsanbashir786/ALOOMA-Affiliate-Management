@@ -56,13 +56,13 @@ export async function AlertsPanel() {
           const worst = sum.byArea[a.key];
           const n = open.filter((x) => x.area === a.key).length;
           return (
-            <Card key={a.key} className="flex items-start gap-3 p-4" data-testid={`health-${a.key}`} data-status={worst ?? "ok"}>
-              <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg", !worst ? "bg-good-soft text-good" : worst === "critical" ? "bg-critical-soft text-critical" : worst === "warning" ? "bg-warn-soft text-warn" : "bg-brand-soft text-brand")}><a.icon className="size-5" /></span>
-              <div className="min-w-0">
-                <p className="text-[13px] text-ink-3">{a.label}</p>
-                <p className={cn("mt-0.5 flex items-center gap-1.5 text-[16px] font-semibold", !worst ? "text-good" : worst === "critical" ? "text-critical" : "text-warn")}>{!worst ? <><CheckCircle2 className="size-4" />All good</> : `${n} problem${n === 1 ? "" : "s"}`}</p>
-                <p className="mt-0.5 text-[12.5px] text-ink-3">{!worst ? a.ok : worst === "critical" ? "Needs you now" : "Worth a look"}</p>
-              </div>
+            <Card key={a.key} className="px-4 py-3.5" data-testid={`health-${a.key}`} data-status={worst ?? "ok"}>
+              <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3"><a.icon className="size-3.5" />{a.label}</p>
+              <p className="mt-1.5 flex items-center gap-2 text-[15px] font-semibold text-ink">
+                <span className={cn("size-2 rounded-full", !worst ? "bg-good" : worst === "critical" ? "bg-critical" : worst === "warning" ? "bg-warn" : "bg-brand")} />
+                {!worst ? "All good" : `${n} problem${n === 1 ? "" : "s"}`}
+              </p>
+              <p className="mt-0.5 text-[12px] text-ink-3">{!worst ? a.ok : worst === "critical" ? "Needs you now" : "Worth a look"}</p>
             </Card>
           );
         })}

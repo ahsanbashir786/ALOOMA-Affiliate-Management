@@ -17,9 +17,9 @@ export function AlertBell({ unseen, worst }: { unseen: number; worst: "critical"
         router.push("/settings?tab=alerts");
         markAllAlertsSeen().then(() => router.refresh()).catch(() => setCleared(false));
       }}
-      className="relative flex size-9 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink-2 hover:bg-surface-2">
-      <Bell className="size-[18px]" />
-      {count > 0 && <span data-testid="alert-bell-count" className={`absolute -top-1.5 -right-1.5 flex min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] leading-[18px] font-semibold text-white ${worst === "critical" ? "bg-critical" : "bg-warn"}`}>{count > 9 ? "9+" : count}</span>}
+      className="relative flex size-8 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-ink/[0.05] hover:text-ink">
+      <Bell strokeWidth={1.75} className="size-[17px]" />
+      {count > 0 && <span data-testid="alert-bell-count" className={`absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-4 font-semibold text-white ${worst === "critical" ? "bg-critical" : "bg-warn"}`}>{count > 9 ? "9+" : count}</span>}
     </button>
   );
 }

@@ -24,7 +24,7 @@ export const NAV: NavGroup[] = [
     items: [{ href: "/ads", label: "GMV Max", icon: Rocket, perm: "ads" }],
   },
   {
-    label: "Profit",
+    label: "Finance",
     items: [
       { href: "/profit", label: "Profit And Loss", icon: Banknote, perm: "profit", children: [{ href: "/profit", label: "All", channel: "" }, { href: "/profit?channel=tiktok", label: "TikTok", channel: "tiktok" }, { href: "/profit?channel=shopee", label: "Shopee", channel: "shopee" }] },
       { href: "/stock", label: "Stock And Costing", icon: Boxes, perm: "stock" },

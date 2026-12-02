@@ -39,7 +39,7 @@ async function login(p, email) {
     await p.waitForURL((u) => u.toString() !== url0, { timeout: 30000 }).catch(() => {});
     await p.waitForFunction(() => !document.body.hasAttribute("data-nav-pending"), null, { timeout: 30000 }).catch(() => {});
     ok(shown || p.url() !== url0, "dates: choosing a date range shows the loading bar and fades the page while it loads");
-    ok(/· 90 days · vs /.test(await p.getByTestId("date-line").innerText()) && !(await p.evaluate(() => document.body.hasAttribute("data-nav-pending"))), "dates: the new range arrives and the page is clear again");
+    ok(/· 90 days · compared with /.test(await p.getByTestId("date-line").innerText()) && !(await p.evaluate(() => document.body.hasAttribute("data-nav-pending"))), "dates: the new range arrives and the page is clear again");
     await p.goto(BASE + "/affiliate", { waitUntil: "networkidle" });
   }
   const kp = await p.getByTestId("kpis").innerText();
@@ -68,7 +68,7 @@ async function login(p, email) {
   // chosen dates: "Last 7 days" ending today must still be 7 days of real data
   const iso = (d) => d.toISOString().slice(0, 10); const td = new Date(); const from7 = new Date(td.getTime() - 6 * 86400000);
   await p.goto(BASE + `/affiliate?from=${iso(from7)}&to=${iso(td)}`, { waitUntil: "networkidle" });
-  ok(/· 7 days · vs /.test(await p.getByTestId("date-line").innerText()), `command: choosing the last 7 days shows 7 days, not 6 (${(await p.getByTestId("date-line").innerText()).slice(0, 80)})`);
+  ok(/· 7 days · compared with /.test(await p.getByTestId("date-line").innerText()), `command: choosing the last 7 days shows 7 days, not 6 (${(await p.getByTestId("date-line").innerText()).slice(0, 80)})`);
 
   // old Lifecycle links still work: they land on Affiliate Data
   await p.goto(BASE + "/affiliate/lifecycle?stage=star", { waitUntil: "networkidle" });

@@ -45,7 +45,7 @@ export function Person({ name, size = 24, ring = false }: { name: string; size?:
   let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const parts = name.trim().split(/\s+/);
   const letters = ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
-  return <span title={name} className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white select-none", ring && "ring-2 ring-surface")} style={{ width: size, height: size, background: TONES[h % TONES.length], fontSize: Math.round(size * 0.4) }}>{letters}</span>;
+  return <span title={name} className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold select-none", ring && "ring-2 ring-surface")} style={{ width: size, height: size, background: `color-mix(in oklab, ${TONES[h % TONES.length]} 14%, var(--surface))`, color: TONES[h % TONES.length], fontSize: Math.round(size * 0.38) }}>{letters}</span>;
 }
 export function PersonStack({ ids, staff, size = 24 }: { ids: string[]; staff: Staff[]; size?: number }) {
   const list = ids.map((i) => staff.find((s) => s.id === i)).filter(Boolean) as Staff[];

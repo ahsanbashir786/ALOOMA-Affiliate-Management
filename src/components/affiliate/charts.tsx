@@ -16,20 +16,20 @@ import { cn, fmtCompact } from "@/lib/utils";
 const compact = (n: number) => fmtCompact(n);
 
 /** A headline number with its change against the last period and a 12-week trend line. */
-export function KpiCard({ label, value, now, before, values, money, testId, icon, tone = "brand" }: { label: string; value: string; now: number; before: number; values: number[]; money?: boolean; testId?: string; icon?: keyof typeof KPI_ICON; tone?: "brand" | "good" }) {
+export function KpiCard({ label, value, now, before, values, money, testId, icon }: { label: string; value: string; now: number; before: number; values: number[]; money?: boolean; testId?: string; icon?: keyof typeof KPI_ICON; tone?: "brand" | "good" }) {
   const Icon = icon ? KPI_ICON[icon] : null;
   const p = before > 0 ? (now - before) / before : null;
   const up = p != null && p > 0, flat = p == null || Math.abs(p) < 0.005;
   return (
-    <div className="rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-xs" data-testid={testId}>
-      <p className="flex items-center gap-2 text-[13px] font-medium text-ink-3">{Icon && <span className={cn("flex size-7 items-center justify-center rounded-lg", tone === "good" ? "bg-good-soft text-good" : "bg-brand-soft text-brand")}><Icon className="size-4" /></span>}{label}</p>
-      <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-        <span className="tnum text-[26px] leading-tight font-semibold tracking-tight text-ink">{value}</span>
-        {!flat && <span className={cn("tnum rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold", up ? "bg-good-soft text-good" : "bg-critical-soft text-critical")}>{up ? "▲" : "▼"} {Math.abs(Math.round(p! * 100))}%</span>}
-        {flat && p != null && <span className="text-[12.5px] text-ink-3">no change</span>}
+    <div className="rounded-xl border border-line bg-surface px-4 pt-3.5 pb-3" data-testid={testId}>
+      <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3">{Icon && <Icon strokeWidth={1.75} className="size-3.5" />}{label}</p>
+      <p className="tnum mt-1.5 text-[24px] leading-7 font-semibold tracking-tight text-ink">{value}</p>
+      <p className="tnum mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
+        {!flat && <span className={cn("inline-flex items-center gap-0.5 rounded-md px-1.5 font-semibold leading-5", up ? "bg-good-soft text-good" : "bg-critical-soft text-critical")}>{up ? "▲" : "▼"} {Math.abs(Math.round(p! * 100))}%</span>}
+        {flat && p != null && <span>No change</span>}
+        <span>vs {money ? `RM ${compact(before)}` : Math.round(before).toLocaleString("en-MY")}</span>
       </p>
-      <p className="tnum text-[12px] text-ink-3">before: {money ? `RM ${compact(before)}` : Math.round(before).toLocaleString("en-MY")}</p>
-      <div className="mt-1.5"><Sparkline values={values} tone={flat ? "brand" : up ? "good" : "critical"} label={`${label}, last 12 weeks`} /></div>
+      <div className="mt-2"><Sparkline values={values} tone="brand" label={`${label}, last 12 weeks`} /></div>
     </div>
   );
 }
@@ -65,28 +65,28 @@ export function SalesVideosChart({ weeks, shaded }: { weeks: Week[]; shaded: num
     <figure className="relative w-full" data-testid="sales-videos-chart" onMouseLeave={() => setHi(null)}>
       <div className="mb-1 flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-ink-2">
         <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-5 rounded bg-brand" /> Sales each week</span>
-        <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm" style={{ background: "var(--s2)" }} /> New videos and LIVE sessions each week (number on each bar)</span>
+        <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm" style={{ background: "var(--line-strong)" }} /> New videos and LIVE sessions each week (number on each bar)</span>
         <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand-soft ring-1 ring-brand/30" /> Your chosen dates</span>
       </div>
       <div className="relative">
         <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Weekly sales and new videos posted">
-          <rect x={L + slot * from} y={T} width={slot * (n - from)} height={ph} className="fill-brand-soft" opacity={0.7} rx={6} />
+          <rect x={L + slot * from} y={T} width={slot * (n - from)} height={ph} className="fill-brand-soft" opacity={0.55} rx={6} />
           {grid.map((g) => (
             <g key={g}>
               <line x1={L} x2={W - R} y1={T + ph * (1 - g)} y2={T + ph * (1 - g)} className="stroke-line" strokeWidth={1} strokeDasharray={g === 0 ? undefined : "3 4"} />
               <text x={L - 8} y={T + ph * (1 - g) + 4} textAnchor="end" className="fill-ink-3" fontSize={11}>{g === 0 ? "0" : `RM ${compact(maxS * g)}`}</text>
             </g>
           ))}
-          {hi != null && <rect x={L + slot * hi} y={T} width={slot} height={ph} className="fill-ink" opacity={0.06} rx={6} />}
+          {hi != null && <rect x={L + slot * hi} y={T} width={slot} height={ph} className="fill-ink" opacity={0.04} rx={6} />}
           {weeks.map((w, i) => (
             <g key={w.start}>
-              <rect x={cx(i) - bw / 2} y={yv(w.videos)} width={bw} height={Math.max(1, T + ph - yv(w.videos))} rx={4} style={{ fill: "var(--s2)" }} opacity={hi === i ? 1 : 0.82} />
-              <text x={cx(i)} y={yv(w.videos) - 6} textAnchor="middle" className="fill-ink-2" fontSize={11} fontWeight={600}>{w.videos.toLocaleString("en-MY")}</text>
+              <rect x={cx(i) - bw / 2} y={yv(w.videos)} width={bw} height={Math.max(1, T + ph - yv(w.videos))} rx={3} style={{ fill: hi === i ? "var(--ink-3)" : "var(--line-strong)" }} />
+              <text x={cx(i)} y={yv(w.videos) - 6} textAnchor="middle" className="fill-ink-3" fontSize={10.5} fontWeight={500}>{w.videos.toLocaleString("en-MY")}</text>
             </g>
           ))}
-          <path d={area} className="fill-brand" opacity={0.12} />
-          <path d={line} fill="none" className="stroke-brand" strokeWidth={2.6} strokeLinejoin="round" strokeLinecap="round" />
-          {weeks.map((w, i) => <circle key={w.start} cx={cx(i)} cy={ys(w.sales)} r={hi === i ? 5 : 3.4} className="fill-brand stroke-surface" strokeWidth={1.5} />)}
+          <path d={area} className="fill-brand" opacity={0.05} />
+          <path d={line} fill="none" className="stroke-brand" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          {weeks.map((w, i) => <circle key={w.start} cx={cx(i)} cy={ys(w.sales)} r={hi === i ? 4.5 : 2.5} className="fill-brand stroke-surface" strokeWidth={1.5} />)}
           {weeks.map((w, i) => (true ? <text key={w.start} x={cx(i)} y={H - 14} textAnchor="middle" className="fill-ink-3" fontSize={11}>{w.label}</text> : null))}
           {weeks.map((w, i) => <rect key={`hit${w.start}`} data-hit x={L + slot * i} y={T} width={slot} height={ph} fill="transparent" onMouseEnter={() => setHi(i)} onMouseMove={() => setHi(i)} />)}
         </svg>
@@ -157,11 +157,11 @@ export function Funnel({ rows }: { rows: FunnelRow[] }) {
       {rows.map((r) => (
         <li key={r.key}>
           <Link href={r.href} title={r.help} data-stage={r.key} className="group grid grid-cols-[220px_1fr_56px] items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-surface-2">
-            <span className="flex min-w-0 items-center gap-2.5">{(() => { const I = STAGE_ICON[r.key]; return I ? <span className="flex size-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "color-mix(in oklab, " + BAR[r.tone] + " 14%, transparent)", color: BAR[r.tone] }}><I className="size-4" /></span> : null; })()}<span className="min-w-0"><span className="block truncate text-[13px] font-medium text-ink">{r.label}</span><span className="block truncate text-[11.5px] text-ink-3">{r.sub || "\u00a0"}</span></span></span>
-            <span className="h-3.5 rounded-full bg-surface-2 group-hover:bg-surface">
+            <span className="flex min-w-0 items-center gap-2.5">{(() => { const I = STAGE_ICON[r.key]; return I ? <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line text-ink-3"><I strokeWidth={1.75} className="size-3.5" /></span> : null; })()}<span className="min-w-0"><span className="block truncate text-[13px] font-medium text-ink">{r.label}</span><span className="block truncate text-[11.5px] text-ink-3">{r.sub || "\u00a0"}</span></span></span>
+            <span className="h-2 rounded-full bg-surface-2">
               <span className="block h-full rounded-full" style={{ width: `${r.count == null ? 0 : Math.max(2.5, Math.sqrt(r.count / max) * 100)}%`, background: BAR[r.tone], opacity: 0.9 }} />
             </span>
-            <span className="tnum text-right text-[14px] font-semibold text-ink">{r.count == null ? "–" : r.count.toLocaleString("en-MY")}</span>
+            <span className="tnum text-right text-[13.5px] font-semibold text-ink">{r.count == null ? "–" : r.count.toLocaleString("en-MY")}</span>
           </Link>
         </li>
       ))}

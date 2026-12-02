@@ -91,10 +91,10 @@ export function CommandPalette() {
 
   return (
     <>
-      <button onClick={show} className="hidden h-9 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-[14px] text-ink-3 transition-colors hover:border-brand/40 hover:bg-surface-2 sm:flex" aria-label="Search">
-        <Search className="size-4" /> Search <kbd className="rounded border border-line px-1.5 text-[12px]">Ctrl K</kbd>
+      <button onClick={show} className="mr-1 hidden h-8 w-56 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink-3 transition-colors hover:border-line-strong sm:flex" aria-label="Search">
+        <Search strokeWidth={1.75} className="size-3.5" /> <span className="flex-1 text-left">Search</span> <kbd className="rounded border border-line bg-surface-2 px-1 font-sans text-[11px]">Ctrl K</kbd>
       </button>
-      <button onClick={show} className="flex size-9 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink-2 sm:hidden" aria-label="Search"><Search className="size-5" /></button>
+      <button onClick={show} className="flex size-8 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-ink/[0.05] hover:text-ink sm:hidden" aria-label="Search"><Search strokeWidth={1.75} className="size-4" /></button>
       {open && (
         <div className="fixed inset-0 z-[60] flex items-start justify-center px-3 pt-[9vh] sm:px-4" role="dialog" aria-modal="true" aria-label="Search" data-testid="search-palette">
           <button className="absolute inset-0 bg-ink/30 backdrop-blur-[3px]" aria-label="Close search" onClick={close} />
