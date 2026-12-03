@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowDownUp, ChevronRight, Package, UsersRound, Wallet, Wrench } from "lucide-react";
+import { ArrowDownUp, ChevronRight, Package, PanelRightOpen, UsersRound, Wallet, Wrench } from "lucide-react";
 import { ChangePill, StatTile } from "@/components/ui/stat-tile";
 import { TAG_ICON } from "@/components/ui/icon-set";
 import { gate } from "@/lib/gate";
@@ -23,7 +23,7 @@ import { BUCKETS } from "@/lib/products/diagnose";
 import { cn, fmtCompact, fmtRM } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Products" };
-const GRID = "lg:grid-cols-[minmax(260px,1.7fr)_minmax(130px,0.9fr)_120px_90px_100px_90px_110px]";
+const GRID = "lg:grid-cols-[minmax(270px,1.7fr)_minmax(140px,0.9fr)_minmax(110px,0.7fr)_110px_80px_90px_80px_100px]";
 const TAGS = ["Growing", "Steady", "Slipping", "Dying"] as const;
 const SORTS = [{ key: "order", label: "Your Order" }, { key: "sales", label: "Biggest Sales" }, { key: "drop", label: "Biggest Drop" }, { key: "growth", label: "Biggest Growth" }] as const;
 const sign = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "");
@@ -92,7 +92,7 @@ export default async function AffiliateProductsPage({ searchParams }: { searchPa
         {list.length === 0 && <EmptyState title="No Products Here" description="Choose another filter to see more." />}
         {list.length > 0 && (
           <div className={cn("hidden gap-x-4 border-b border-line bg-surface-2/60 px-5 py-2 text-[11.5px] font-medium tracking-wide text-ink-3 lg:grid", GRID)} data-testid="prod-head">
-            <span>Product</span><span>Sales</span><span>12 Weeks</span><span>Creators</span><span>New Videos</span><span title="Share of new videos with 3+ orders in 14 days">Converting</span><span />
+            <span>Product</span><span>Sales</span><span>Orders</span><span>12 Weeks</span><span>Creators</span><span>New Videos</span><span title="Share of new videos with 3+ orders in 14 days">Converting</span><span />
           </div>
         )}
         <ul data-testid="prod-rows">
@@ -108,11 +108,15 @@ export default async function AffiliateProductsPage({ searchParams }: { searchPa
                   <div className="col-span-2 flex min-w-0 items-center gap-3 lg:col-span-1">
                     <ProductMark name={p.name} size={38} />
                     <div className="min-w-0">
-                      <p className="truncate text-[14px] font-semibold text-ink"><OpenProductButton pkey={p.key} label={p.name} className="text-left hover:text-brand" /></p>
+                      <p className="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-ink">
+                        <Link href={href(`/affiliate/products/${encodeURIComponent(p.key)}`, { from: raw.from || undefined, to: raw.to || undefined })} className="line-clamp-2 hover:text-brand" data-testid="prod-open">{p.name}</Link>
+                        <OpenProductButton pkey={p.key} ariaLabel={`Quick look: ${p.name}`} label={<PanelRightOpen className="size-3.5" />} className="grid size-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-brand" />
+                      </p>
                       <p className="mt-1 flex flex-wrap items-center gap-1.5"><TagBadge tag={p.diagnosis.tag} /><HealthChip fragile={p.diagnosis.fragile} oldPct={p.diagnosis.oldShare} />{few && <Status tone="warn">Short Of Creators</Status>}</p>
                     </div>
                   </div>
-                  <div className="tnum"><p className="text-[15px] font-semibold text-ink">{fmtRM(m.sales.now)}</p><p className="text-[12px]"><Delta now={m.sales.now} prev={m.sales.prev} /> <span className="text-ink-3">· {p.orders.now.toLocaleString("en-MY")} orders</span></p></div>
+                  <div className="tnum" data-testid="prod-sales"><p className="text-[15px] font-semibold text-ink">{fmtRM(m.sales.now)}</p><p className="text-[12px]"><Delta now={m.sales.now} prev={m.sales.prev} className="text-[12px]" /></p></div>
+                  <div className="tnum" data-testid="prod-orders"><p className="text-[14px] font-semibold text-ink"><span className="mr-1 text-[12px] font-normal text-ink-3 lg:hidden">Orders</span>{p.orders.now.toLocaleString("en-MY")} <span className="text-[11.5px] font-normal text-ink-3">orders</span></p><p className="text-[12px]"><Delta now={p.orders.now} prev={p.orders.prev} money={false} className="text-[12px]" /></p></div>
                   <div className="w-full max-w-[120px]">{p.diagnosis.tag !== "No Sales" && <Sparkline values={p.weekly.map((w) => w.b.new + w.b.recent + w.b.old + w.b.veryold + w.b.live + w.b.other)} tone={p.diagnosis.tag === "Growing" ? "good" : p.diagnosis.tag === "Slipping" ? "warn" : p.diagnosis.tag === "Dying" ? "critical" : "brand"} label="Weekly sales, last 12 weeks" />}</div>
                   <p className="tnum text-[14px] font-semibold text-ink"><span className="mr-1 text-[12px] font-normal text-ink-3 lg:hidden">Creators</span>{m.creators.now}{diff(m.creators.now, m.creators.prev)}</p>
                   <p className="tnum text-[14px] font-semibold text-ink"><span className="mr-1 text-[12px] font-normal text-ink-3 lg:hidden">New Videos</span>{m.videosPosted.now ?? "–"}{diff(m.videosPosted.now, m.videosPosted.prev)}</p>

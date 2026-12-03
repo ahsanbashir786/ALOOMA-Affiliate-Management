@@ -264,6 +264,25 @@ async function login(p, email) {
   ok(true, "panel: a creator opens from a video");
   await p.keyboard.press("Escape");
   await p.goto(BASE + "/affiliate/products", { waitUntil: "networkidle" });
+  { // Product detail: the product name opens it with the same dates; its totals equal the list row; a creator row opens its videos, most orders first.
+    await p.goto(BASE + "/affiliate/products?from=2026-11-06&to=2026-12-03&sort=sales", { waitUntil: "networkidle" });
+    const row = p.locator("[data-testid=prod-row]").first();
+    const listSales = (await row.getByTestId("prod-sales").locator("p").first().innerText()).trim(), listOrders = (await row.getByTestId("prod-orders").innerText()).match(/[\d,]+/)[0];
+    await row.getByTestId("prod-open").click(); await p.waitForURL(/\/affiliate\/products\/[^/?]+\?.*from=2026-11-06/); await p.waitForLoadState("networkidle");
+    ok(/6 Nov – 3 Dec 2026/.test(await p.getByTestId("pd-dates").innerText()), "product detail: opening a product keeps the chosen dates");
+    const kp = await p.getByTestId("pd-kpis").innerText();
+    ok(kp.includes(listSales) && kp.includes(listOrders), `product detail: sales and orders equal the Products list row (${listSales}, ${listOrders} orders)`);
+    const first = p.locator("[data-testid=pd-row]").first();
+    await first.locator("summary").click();
+    const vids = await first.locator("[data-testid=pd-video]").evaluateAll((els) => els.map((e) => ({ id: e.getAttribute("data-video"), n: Number(e.getAttribute("data-orders")) })));
+    const ranked = vids.filter((v) => v.id !== "none").every((v, i, a) => i === 0 || a[i - 1].n >= v.n);
+    ok(vids.length > 0 && ranked && (await first.locator("a", { hasText: "TikTok" }).count()) > 0, `product detail: a creator row opens its videos with ID and TikTok link, most orders first (${vids.length})`);
+    await p.goto(p.url().replace(/\?.*/, "") + "?from=2026-11-06&to=2026-12-03&show=nosale", { waitUntil: "networkidle" });
+    const ns = p.locator("[data-testid=pd-row]");
+    ok((await ns.count()) === 0 || (await ns.locator("[data-testid=pd-orders-cell]").allInnerTexts()).every((t) => /\b0$/.test(t.trim())), "product detail: Posted, No Sale lists creators with 0 orders");
+    await p.getByTestId("pd-back").click(); await p.waitForURL(/\/affiliate\/products\?.*from=2026-11-06/);
+    ok(true, "product detail: Back returns to Products with the same dates");
+  }
   for (const srt of ["sales", "drop", "growth"]) { await p.goto(BASE + "/affiliate/products?sort=" + srt, { waitUntil: "networkidle" }); ok((await p.locator("[data-testid=prod-row]").count()) === prodRows, `products: sort "${srt}" keeps every product`); }
   const pa = await p.locator("aside nav a[aria-current=page]").allInnerTexts();
   ok(pa.length === 1 && /^Products$/.test(pa[0].trim()), `menu: only Products is lit there (${pa.join("|")})`);

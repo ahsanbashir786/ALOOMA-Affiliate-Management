@@ -13,9 +13,9 @@ export function OpenPanelButton({ username, className, label }: { username: stri
 }
 
 /** A product name that opens the product in the same side panel. */
-export function OpenProductButton({ pkey, label, className }: { pkey: string; label: string; className?: string }) {
+export function OpenProductButton({ pkey, label, className, ariaLabel }: { pkey: string; label: React.ReactNode; className?: string; ariaLabel?: string }) {
   const { openProduct } = useCreatorPanel();
-  return <button type="button" onClick={() => openProduct(pkey)} className={className} title="Open product details" data-open-product={pkey}>{label}</button>;
+  return <button type="button" onClick={() => openProduct(pkey)} className={className} title={ariaLabel ?? "Open product details"} aria-label={ariaLabel} data-open-product={pkey}>{label}</button>;
 }
 
 /** A video title that opens the video in the same side panel. */
