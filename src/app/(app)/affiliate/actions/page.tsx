@@ -28,6 +28,7 @@ import { TierBadge } from "@/components/creators/tier-badge";
 import { cn, fmtCompact, fmtRM } from "@/lib/utils";
 import { groupByDue, loadHistory, loadOpenFollowUps, type ClosedFollowUp, type FollowUp } from "@/lib/follow-ups";
 import { FollowUpManage } from "@/components/products/follow-up-manage";
+import { UndoContact } from "@/components/products/undo-contact";
 import { FU_LABEL } from "@/lib/follow-up-kinds";
 
 export const metadata: Metadata = { title: "Actions" };
@@ -180,7 +181,7 @@ function FollowUpsCard({ list, owner, hi, staff, history }: { list: FollowUp[]; 
             {history.rows.map((f) => (
               <li key={f.id} className="grid grid-cols-1 gap-x-4 gap-y-1 border-t border-line px-5 py-2.5 text-[12.5px] lg:grid-cols-[minmax(180px,1fr)_minmax(240px,2fr)_190px]" data-testid="fu-history-row" data-id={f.id} data-status={f.status} data-owner={f.ownerName ?? ""} data-closed-by={f.closedBy ?? ""}>
                 <div className="min-w-0"><Link href={`/creators/${encodeURIComponent(f.username)}`} className="font-semibold text-ink hover:text-brand">@{f.username}</Link><span className="block truncate text-ink-3">{f.productName}</span></div>
-                <p className="text-ink-2"><Status tone={f.status === "completed" ? "good" : "neutral"} className="mr-1.5 align-middle">{f.status === "completed" ? "Completed" : "Cancelled"}</Status>{f.ask}{f.contactChannel && <span className="mt-0.5 block text-[12px] text-ink-3" data-testid="fu-history-contact">Contact logged via {f.contactChannel} · {f.contactAt ? fmtDayLabel(f.contactAt) : ""}</span>}</p>
+                <p className="text-ink-2"><Status tone={f.status === "completed" ? "good" : "neutral"} className="mr-1.5 align-middle">{f.status === "completed" ? "Completed" : "Cancelled"}</Status>{f.ask}{f.contactChannel && <span className="mt-0.5 block text-[12px] text-ink-3" data-testid="fu-history-contact">Contact logged via {f.contactChannel} · {f.contactAt ? fmtDayLabel(f.contactAt) : ""}</span>}{f.contactId && staff && <UndoContact contactId={f.contactId} />}</p>
                 <p className="text-ink-3 lg:text-right" data-testid="fu-history-by">{f.status === "completed" ? "Completed" : "Cancelled"} by {f.closedBy ?? "someone"} · {fmtDayLabel(f.closedAt)}<span className="block">Owner {f.ownerName ?? "none"} · was due {fmtDayLabel(f.dueOn)}</span></p>
               </li>
             ))}

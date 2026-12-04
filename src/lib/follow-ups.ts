@@ -16,7 +16,7 @@ export type FollowUp = {
   overdue: number;
 };
 /** A follow-up that was closed: kept as history. */
-export type ClosedFollowUp = FollowUp & { status: "completed" | "cancelled"; closedAt: string; closedBy: string | null; contactChannel: string | null; contactAt: string | null };
+export type ClosedFollowUp = FollowUp & { status: "completed" | "cancelled"; closedAt: string; closedBy: string | null; contactChannel: string | null; contactAt: string | null; contactId: number | null };
 /** The last status of an opportunity that has no open follow-up. */
 export type LastStatus = { id: number; status: "completed" | "cancelled"; on: string; by: string | null };
 
@@ -76,15 +76,15 @@ export async function lastClosedFor(productKey: string): Promise<Map<string, Las
 export async function loadHistory(limit = 30): Promise<{ rows: ClosedFollowUp[]; total: number }> {
   const today = todayKL();
   const [r, [n]] = await Promise.all([
-    rows<Raw & { status: string; closed_at: string; closed_by_name: string | null; channel: string | null; contact_at: string | null }>(sql`
+    rows<Raw & { status: string; closed_at: string; closed_by_name: string | null; channel: string | null; contact_at: string | null; contact_id: number | null }>(sql`
       select f.id, f.kind, f.username, f.product_key, f.ask, f.video_id, f.video_url, f.evidence,
         to_char(f.period_from, 'YYYY-MM-DD') as period_from, to_char(f.period_to, 'YYYY-MM-DD') as period_to,
         f.owner_id::text as owner_id, u.name as owner_name, to_char(f.due_on, 'YYYY-MM-DD') as due_on, f.created_at::text as created_at, c.name as created_by, f.same_key,
         f.status, to_char(f.closed_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as closed_at, x.name as closed_by_name,
-        case k.channel when 'whatsapp' then 'WhatsApp' when 'tiktok' then 'TikTok' else k.channel end as channel, to_char(k.contacted_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as contact_at
+        case k.channel when 'whatsapp' then 'WhatsApp' when 'tiktok' then 'TikTok' else k.channel end as channel, to_char(k.contacted_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as contact_at, k.id as contact_id
       from follow_ups f left join users u on u.id = f.owner_id left join users c on c.id = f.created_by left join users x on x.id = f.closed_by left join follow_up_contacts k on k.id = f.closed_contact_id
       where f.status <> 'open' order by f.closed_at desc nulls last, f.id desc limit ${limit}`),
     rows<{ n: number }>(sql`select count(*)::int as n from follow_ups where status <> 'open'`),
   ]);
-  return { rows: r.map((x) => ({ ...cast(x, today), overdue: 0, status: x.status as ClosedFollowUp["status"], closedAt: x.closed_at, closedBy: x.closed_by_name, contactChannel: x.channel, contactAt: x.contact_at })), total: n?.n ?? 0 };
+  return { rows: r.map((x) => ({ ...cast(x, today), overdue: 0, status: x.status as ClosedFollowUp["status"], closedAt: x.closed_at, closedBy: x.closed_by_name, contactChannel: x.channel, contactAt: x.contact_at, contactId: x.contact_id ? Number(x.contact_id) : null })), total: n?.n ?? 0 };
 }

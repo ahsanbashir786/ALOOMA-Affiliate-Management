@@ -25,21 +25,41 @@ export type AfterContact = {
   uncertain: AfterVideo[];
   /** Counted (certain) videos only. */
   orders: number; sales: number;
+  /** The last day our synced videos AND orders both reach (the earlier of the two). */
+  checkedThrough: string | null;
+  /** The synced data has not reached the contact day yet, so nothing can be said about what followed. */
+  awaitingSync: boolean;
 };
+
+/** How far the synced data actually reaches: the newest order line and the newest video we hold; the earlier of the two is what is fully checked. */
+export async function loadCoverage(): Promise<{ orders: string | null; videos: string | null; through: string | null }> {
+  const [r] = await rows<{ o: string | null; v: string | null }>(sql`
+    select to_char((select max(created_at) from tt_affiliate_order_lines) at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as o,
+           to_char((select max(posted_at) from tt_videos) at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as v`);
+  const o = r?.o ?? null, v = r?.v ?? null;
+  return { orders: o, videos: v, through: o && v ? (o < v ? o : v) : null };
+}
 
 export const afterKey = (creator: string, pk: string) => `${creator}|${pk}`;
 
-export async function loadAfterContact(pairs: { creator: string; pk: string }[]): Promise<Map<string, AfterContact>> {
+/**
+ * `range` is the date filter of the screen: the contact shown is the latest one made INSIDE it (Malaysia days). What followed is not limited
+ * to the range, because an outcome can arrive after it. No range (or Lifetime) = the latest contact of all.
+ */
+export async function loadAfterContact(pairs: { creator: string; pk: string }[], range?: { start: string; end: string } | null): Promise<Map<string, AfterContact>> {
   const out = new Map<string, AfterContact>();
   const want = [...new Map(pairs.filter((p) => p.pk && p.pk !== "unmapped").map((p) => [afterKey(p.creator, p.pk), { u: p.creator, p: p.pk }])).values()];
   if (!want.length) return out;
   await ensureAffLines();
+  const from = range?.start ?? "0001-01-01", to = range?.end ?? "9999-12-31";
+  const cov = await loadCoverage();
   const contacts = await rows<{ u: string; p: string; id: number; ms: number; channel: string; by: string | null }>(sql`
     select distinct on (f.username, f.product_key) f.username as u, f.product_key as p, k.id, (extract(epoch from k.contacted_at) * 1000)::float8 as ms, k.channel, w.name as by
     from jsonb_to_recordset(${JSON.stringify(want)}::jsonb) as x(u text, p text)
     join follow_ups f on f.username = x.u and f.product_key = x.p and f.closed_contact_id is not null
-    join follow_up_contacts k on k.id = f.closed_contact_id
+    join follow_up_contacts k on k.id = f.closed_contact_id and k.undone_at is null
     left join users w on w.id = k.contacted_by
+    where (k.contacted_at at time zone 'Asia/Kuala_Lumpur')::date between ${from}::date and ${to}::date
     order by f.username, f.product_key, k.contacted_at desc, k.id desc`);
   if (!contacts.length) return out;
 
@@ -81,6 +101,7 @@ export async function loadAfterContact(pairs: { creator: string; pk: string }[])
       creator: c.u, pk: c.p, contactId: c.id, at: new Date(c.ms).toISOString(), day: dayKL(new Date(c.ms)), channel: c.channel, by: c.by,
       videos: sure, uncertain: all.filter((v) => v.uncertain),
       orders: new Set(mine.map((l) => l.oid)).size, sales: mine.reduce((n, l) => n + l.pay, 0),
+      checkedThrough: cov.through, awaitingSync: !cov.through || cov.through < dayKL(new Date(c.ms)),
     });
   }
   return out;

@@ -165,7 +165,7 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
   const size = sizeFrom(sp, SIZE);
   const per = size === "all" ? 100_000 : size;
   const dir = await getAffiliateDirectory({ ...opts, size: per, page: size === "all" ? 1 : opts.page });
-  const after = await loadAfterContact(dir.rows.flatMap((r) => [...r.lines, ...(r.linked ?? [])].filter((l) => l.pid).map((l) => ({ creator: r.username, pk: l.pid! }))));
+  const after = await loadAfterContact(dir.rows.flatMap((r) => [...r.lines, ...(r.linked ?? [])].filter((l) => l.pid).map((l) => ({ creator: r.username, pk: l.pid! }))), opts.range ? { start: opts.range.start, end: opts.range.end } : null);
   const ov = dir.overview!;
   const periodLabel = opts.range ? `${fmtDayLabel(opts.range.start)} – ${fmtDayLabel(opts.range.end)}` : "All time";
   const values = { q: opts.q ?? "", samples: opts.samples ?? "all", product: opts.product ?? "", status: opts.status ?? "", stage: opts.stage ?? "", action: opts.action ?? "", type: opts.type ?? "", wa: opts.wa ?? "", contact: opts.contact ?? "", owner: opts.owner ?? "", tier: opts.tier ?? "", sort: opts.sort ?? "gmv", from: opts.from, to: opts.to, sfrom: opts.sent?.start ?? "", sto: opts.sent?.end ?? "" };

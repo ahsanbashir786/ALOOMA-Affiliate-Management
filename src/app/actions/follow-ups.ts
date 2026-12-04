@@ -160,3 +160,42 @@ export async function logContact(input: LogContactInput): Promise<LogContactResu
   revalidatePath("/affiliate/actions"); revalidatePath("/affiliate/products", "layout"); revalidatePath("/creators", "layout");
   return result;
 }
+
+export type UndoContactResult = { ok: true; already?: boolean; reopened: number[]; removedChecks: number } | { error: string };
+
+/**
+ * Undo a logged contact (by contact id, or by the history event it created). Allowed only while nothing it created has been worked:
+ *  - every Check Progress task it scheduled must still be open (untouched), and
+ *  - re-opening an ask must not duplicate an equivalent ask that is open now.
+ * If either fails, NOTHING is changed. Otherwise the asks return to open, its checks are removed, and the contact leaves the history
+ * (kept as undone, with who and when) and After contact.
+ */
+export async function undoContact(input: { contactId?: number; eventId?: number }): Promise<UndoContactResult> {
+  const user = await requirePermission("creators");
+  const p = z.object({ contactId: z.number().int().positive().optional(), eventId: z.number().int().positive().optional() }).refine((v) => v.contactId || v.eventId).safeParse(input);
+  if (!p.success) return { error: "Nothing to undo." };
+  const result = await db.transaction(async (tx) => {
+    const run = async (s: ReturnType<typeof sql>) => (await tx.execute(s)) as unknown as Record<string, unknown>[];
+    const [c] = p.data.contactId
+      ? await run(sql`select id, event_id, undone_at from follow_up_contacts where id = ${p.data.contactId} for update`)
+      : await run(sql`select id, event_id, undone_at from follow_up_contacts where event_id = ${p.data.eventId!} for update`);
+    if (!c) return { error: "That contact no longer exists." } as UndoContactResult;
+    const cid = Number(c.id);
+    if (c.undone_at) return { ok: true, already: true, reopened: [], removedChecks: 0 } as UndoContactResult;
+    const asks = await run(sql`select id, same_key, product_key from follow_ups where closed_contact_id = ${cid} order by id for update`);
+    const checks = await run(sql`select id, status from follow_ups where from_contact_id = ${cid} order by id for update`);
+    const worked = checks.filter((k) => k.status !== "open");
+    if (worked.length) return { error: `Cannot undo: ${worked.length === 1 ? "a check" : `${worked.length} checks`} from this contact ${worked.length === 1 ? "was" : "were"} already worked. Nothing was changed.` } as UndoContactResult;
+    if (asks.length) {
+      const dup = await run(sql`select id from follow_ups where status = 'open' and same_key in (${sql.join(asks.map((a) => sql`${a.same_key as string}`), sql`, `)}) and id not in (${sql.join(asks.map((a) => sql`${Number(a.id)}`), sql`, `)}) limit 1`);
+      if (dup.length) return { error: "Cannot undo: an equivalent ask is open again, so restoring this one would duplicate it. Nothing was changed." } as UndoContactResult;
+    }
+    if (checks.length) await run(sql`delete from follow_ups where from_contact_id = ${cid} and status = 'open'`);
+    if (asks.length) await run(sql`update follow_ups set status = 'open', closed_at = null, closed_by = null, closed_contact_id = null, updated_at = now(), updated_by = ${user.id}::uuid where closed_contact_id = ${cid}`);
+    await run(sql`update follow_up_contacts set undone_at = now(), undone_by = ${user.id}::uuid where id = ${cid}`);
+    if (c.event_id) await run(sql`update staff_events set reverted_at = now(), reverted_by = ${user.id}::uuid where id = ${c.event_id as number} and reverted_at is null`);
+    return { ok: true, reopened: asks.map((a) => Number(a.id)), removedChecks: checks.length } as UndoContactResult;
+  });
+  revalidatePath("/affiliate/actions"); revalidatePath("/affiliate/products", "layout"); revalidatePath("/creators", "layout");
+  return result;
+}

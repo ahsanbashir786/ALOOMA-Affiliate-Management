@@ -2345,3 +2345,8 @@ alter table follow_ups add column if not exists closed_contact_id integer refere
 alter table follow_ups add column if not exists from_contact_id integer references follow_up_contacts(id) on delete set null;
 alter table follow_ups add column if not exists parent_id integer references follow_ups(id) on delete set null;
 create unique index if not exists follow_ups_one_check_per_ask on follow_ups (parent_id) where kind = 'check_progress' and parent_id is not null;
+
+-- 0049_follow_up_contact_undo.sql
+-- 0049: a logged contact can be undone (only while nothing it created has been worked). The row stays as history; After contact ignores it.
+alter table follow_up_contacts add column if not exists undone_at timestamptz;
+alter table follow_up_contacts add column if not exists undone_by uuid references users(id) on delete set null;

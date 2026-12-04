@@ -10,6 +10,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { requirePermission } from "@/lib/auth";
 import { todayKL } from "@/lib/time";
 import { createCommitment, refreshCommitments, rescheduleCommitment } from "@/lib/creators/workflow/commitments";
+import { undoContact } from "@/app/actions/follow-ups";
 import { addEvent, revertBatch, revertEvent } from "@/lib/creators/workflow/events";
 
 type R = { ok?: true; error?: string; eventId?: number; batchId?: string; count?: number };
@@ -130,6 +131,11 @@ export async function undoEvent(eventId: number): Promise<R> {
   const user = await requirePermission("creators");
   const [ev] = await db.select({ kind: staffEvents.kind, username: staffEvents.username, batchId: staffEvents.batchId }).from(staffEvents).where(eq(staffEvents.id, eventId));
   if (!ev) return { error: "That action no longer exists." };
+  // A logged follow-up contact also created/closed follow-ups: undo it through its own guarded path (all or nothing).
+  if (ev.kind === "contacted") {
+    const [fc] = (await db.execute(sql`select id from follow_up_contacts where event_id = ${eventId}`)) as unknown as { id: number }[];
+    if (fc) { const r = await undoContact({ contactId: Number(fc.id) }); if ("error" in r) return { error: r.error }; done(); return { ok: true }; }
+  }
   if (ev.batchId) await revertBatch(ev.batchId, user.id);
   else await revertEvent(eventId, user.id);
   if (ev.kind === "promised" || ev.kind === "rescheduled") await refreshCommitments();

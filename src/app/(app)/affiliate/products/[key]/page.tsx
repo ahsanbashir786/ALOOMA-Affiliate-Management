@@ -203,7 +203,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
   const self = `/affiliate/products/${encodeURIComponent(key)}`;
   const life = period.start <= LIFETIME_FROM;
   const opps = productOpportunities(d, period, life);
-  const after = await loadAfterContact(d.creators.map((c) => ({ creator: c.creator, pk: key })));
+  const after = await loadAfterContact(d.creators.map((c) => ({ creator: c.creator, pk: key })), life ? null : { start: period.start, end: period.end });
   // Follow-ups: who can save them, the default owner (the creator's own owner first), and which opportunities are already assigned.
   const canAct = can(user, "creators") && !user.readOnly;
   const oppCreators = [...new Set([...opps.fresh, ...opps.reconnect, ...opps.review].map((x) => x.creator))];

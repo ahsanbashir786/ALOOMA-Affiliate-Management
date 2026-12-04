@@ -27,7 +27,10 @@ export function AfterContactView({ a, compact = false }: { a: AfterContact | und
       <span className="text-ink-3" title={`Last contact ${fmtDateTimeKL(a.at)}`}>· {CHANNEL[a.channel] ?? a.channel}{a.by && !compact ? ` · ${a.by}` : ""}</span>
     </p>
   );
-  const totals = (
+  const through = a.awaitingSync
+    ? <p className="text-[12px] font-medium text-warn" data-testid="ac-awaiting" title="Our synced videos and orders do not reach the day of this contact yet. Nothing can be said about what followed until the next sync.">Awaiting sync{a.checkedThrough ? ` · our data only reaches ${fmtDayLabel(a.checkedThrough)}` : ""}</p>
+    : <p className="text-[11.5px] text-ink-3" data-testid="ac-through" data-through={a.checkedThrough ?? ""} title="The last day both our synced videos and orders reach. Later activity is not in yet.">Checked through {fmtDayLabel(a.checkedThrough!)}</p>;
+  const totals = a.awaitingSync ? null : (
     <p className="text-[12px] text-ink-2" data-testid="ac-totals" data-videos={a.videos.length} data-orders={a.orders} data-sales={a.sales.toFixed(2)}>
       <b className="font-semibold text-ink">After contact:</b> {a.videos.length ? <>{n(a.videos.length, "new video")} · <b className="font-semibold text-ink" data-testid="ac-orders">{n(a.orders, "order")}</b> · <b className="font-semibold text-ink" data-testid="ac-sales">{fmtRM(a.sales)}</b> for this product</> : "no new video for this product yet"}
       {a.uncertain.length > 0 && <span className="text-warn"> · +{n(a.uncertain.length, "same-day video")} uncertain</span>}
@@ -35,7 +38,7 @@ export function AfterContactView({ a, compact = false }: { a: AfterContact | und
   );
   return (
     <div className={compact ? "mt-1 space-y-0.5" : "mb-2 space-y-1 rounded-lg border border-line bg-surface px-3 py-2"} data-testid="ac" data-creator={a.creator} data-product={a.pk}>
-      {lead}{totals}
+      {lead}{through}{totals}
       {shown.length > 0 && <ul className={compact ? "space-y-0.5 text-[12px]" : "space-y-1 text-[12.5px]"}>{(compact ? shown.slice(0, 3) : shown).map((v) => <Video key={v.id} v={v} compact={compact} />)}{compact && shown.length > 3 && <li className="text-ink-3">+{shown.length - 3} more</li>}</ul>}
       {!compact && <p className="text-[11.5px] text-ink-3">Since the contact, not limited to the chosen dates. Only videos tagged with this product count; older videos that still sell are not included.</p>}
     </div>
