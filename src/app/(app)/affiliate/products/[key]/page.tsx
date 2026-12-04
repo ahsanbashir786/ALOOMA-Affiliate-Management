@@ -3,7 +3,8 @@ import Link from "next/link";
 import { ArrowLeft, ChevronRight, Clapperboard, ExternalLink, Gift, Lightbulb, Package, Radio, RotateCcw, SearchCheck, ShoppingBag, UsersRound, Video, Wallet } from "lucide-react";
 import { gate } from "@/lib/gate";
 import { can } from "@/lib/can";
-import { creatorOwners, lastClosedFor, openFollowUpsFor, sameKey, type FollowUpKind } from "@/lib/follow-ups";
+import { creatorOwners, lastClosedFor, openFollowUpsFor, sameKey } from "@/lib/follow-ups";
+import type { OPP_KINDS } from "@/lib/follow-up-kinds";
 import { getHandler, staffList } from "@/lib/affiliate/work";
 import { FollowUpButton } from "@/components/products/follow-up-button";
 import { hasSyncedData } from "@/lib/creators/load";
@@ -120,7 +121,7 @@ function OpCard({ icon: Icon, title, count, rule, children, testId }: { icon: ty
 }
 
 /** What a follow-up starts from: the kind, creator, video, the recommended ask and the evidence in words. */
-type FollowFrom = { kind: FollowUpKind; creator: string; video: DetailVideo | null; ask: string; evidence: string };
+type FollowFrom = { kind: (typeof OPP_KINDS)[number]; creator: string; video: DetailVideo | null; ask: string; evidence: string };
 
 function OpportunitiesSection({ o, periodEnd, follow, span, prevSpan }: { o: Opportunities; periodEnd: string; follow: (f: FollowFrom) => React.ReactNode; span: string; prevSpan: string }) {
   const lifeNote = "Choose dates to see this. Lifetime has no earlier period to compare.";

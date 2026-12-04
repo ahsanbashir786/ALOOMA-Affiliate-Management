@@ -5,14 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, CheckCircle2, ExternalLink, ListPlus, UserRound } from "lucide-react";
 import { createFollowUp } from "@/app/actions/follow-ups";
-import type { FollowUpKind } from "@/lib/follow-up-kinds";
+import type { OPP_KINDS } from "@/lib/follow-up-kinds";
 import type { LastStatus } from "@/lib/follow-ups";
 import { buttonClasses } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
 export type Assigned = { id: number; owner: string | null; dueOn: string };
 type Props = {
-  kind: FollowUpKind; username: string; productKey: string; productName: string; ask: string;
+  kind: (typeof OPP_KINDS)[number]; username: string; productKey: string; productName: string; ask: string;
   videoId: string | null; videoUrl: string | null; evidence: string; periodFrom: string | null; periodTo: string | null;
   staff: { id: string; name: string }[]; ownerId: string | null; ownerWhy: string; dueOn: string;
   assigned: Assigned | null; last: LastStatus | null; canAct: boolean;

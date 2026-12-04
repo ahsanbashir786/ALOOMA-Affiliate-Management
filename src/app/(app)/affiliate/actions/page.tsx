@@ -15,7 +15,7 @@ import { loadWork, staffList, type WorkItem } from "@/lib/affiliate/work";
 import { HandlerPicker } from "@/components/affiliate/handler-picker";
 import { LEVER_LABEL, WAIT_DAYS, type Item, type Lever } from "@/lib/affiliate/actions";
 import { statsOf } from "@/lib/creators/action-messages";
-import { fmtDayLabel, todayKL } from "@/lib/time";
+import { addDaysISO, fmtDayLabel, todayKL } from "@/lib/time";
 import { href, one, type SP } from "@/lib/url";
 import { Badge, buttonClasses, Card, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { Pagination } from "@/components/ui/pagination";
@@ -112,7 +112,7 @@ function VideoWorkRow({ w }: { w: Extract<WorkItem, { kind: "video" }> }) {
 }
 
 /** One saved follow-up: who, what to ask, the evidence, the owner and when it is due, with links back to the records. */
-function FollowUpRow({ f, hi, staff }: { f: FollowUp; hi: boolean; staff: { id: string; name: string }[] | null }) {
+function FollowUpRow({ f, hi, staff, all }: { f: FollowUp; hi: boolean; staff: { id: string; name: string }[] | null; all: FollowUp[] }) {
   const productHref = href(`/affiliate/products/${encodeURIComponent(f.productKey)}`, { from: f.periodFrom ?? undefined, to: f.periodFrom ? f.periodTo ?? undefined : undefined });
   return (
     <li id={`fu-${f.id}`} className={cn("grid scroll-mt-24 grid-cols-1 gap-x-4 gap-y-2 border-b border-line px-5 py-3 last:border-b-0 lg:grid-cols-[minmax(180px,1fr)_minmax(240px,2fr)_150px] lg:items-start", hi && "bg-brand-soft/50 ring-2 ring-inset ring-brand/30")}
@@ -130,7 +130,7 @@ function FollowUpRow({ f, hi, staff }: { f: FollowUp; hi: boolean; staff: { id: 
           {f.evidence && <span>{f.evidence}</span>}
           {f.videoUrl && <a href={f.videoUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-medium text-brand hover:underline" data-testid="fu-link-video">Open Video<ExternalLink className="size-3" /></a>}
         </p>
-        {staff && <FollowUpManage key={`${f.id}:${f.ask}:${f.ownerId}:${f.dueOn}`} id={f.id} ask={f.ask} ownerId={f.ownerId} dueOn={f.dueOn} staff={staff} />}
+        {staff && <FollowUpManage key={`${f.id}:${f.ask}:${f.ownerId}:${f.dueOn}:${all.length}`} id={f.id} ask={f.ask} ownerId={f.ownerId} dueOn={f.dueOn} staff={staff} username={f.username} label={`${FU_LABEL[f.kind]} · ${f.productName}`} siblings={all.filter((x) => x.username === f.username && x.id !== f.id).map((x) => ({ id: x.id, label: `${FU_LABEL[x.kind]} · ${x.productName}`, ask: x.ask }))} checkDefault={addDaysISO(todayKL(), 3)} />}
       </div>
       <div className="text-[12.5px] lg:text-right">
         <p className="inline-flex items-center gap-1 font-medium text-ink-2 lg:justify-end" data-testid="fu-row-owner"><UserRound className="size-3.5" />{f.ownerName ?? "No owner"}</p>
@@ -140,9 +140,9 @@ function FollowUpRow({ f, hi, staff }: { f: FollowUp; hi: boolean; staff: { id: 
   );
 }
 
-function FollowUpGroup({ title, items, testId, tone, hi, staff }: { title: string; items: FollowUp[]; testId: string; tone: string; hi: number; staff: { id: string; name: string }[] | null }) {
+function FollowUpGroup({ title, items, testId, tone, hi, staff, all }: { title: string; items: FollowUp[]; testId: string; tone: string; hi: number; staff: { id: string; name: string }[] | null; all: FollowUp[] }) {
   if (!items.length) return null;
-  return <div data-testid={testId}><p className={cn("border-b border-line bg-surface-2/60 px-5 py-1.5 text-[11.5px] font-semibold tracking-wide", tone)}>{title} · {items.length}</p><ul>{items.map((f) => <FollowUpRow key={f.id} f={f} hi={f.id === hi} staff={staff} />)}</ul></div>;
+  return <div data-testid={testId}><p className={cn("border-b border-line bg-surface-2/60 px-5 py-1.5 text-[11.5px] font-semibold tracking-wide", tone)}>{title} · {items.length}</p><ul>{items.map((f) => <FollowUpRow key={f.id} f={f} hi={f.id === hi} staff={staff} all={all} />)}</ul></div>;
 }
 
 /** Today's Work: saved follow-ups, overdue first, then due today; later ones are kept below so nothing saved is out of sight. */
@@ -162,13 +162,13 @@ function FollowUpsCard({ list, owner, hi, staff, history }: { list: FollowUp[]; 
       </div>
       {shown.length === 0 ? <p className="px-5 py-6 text-[13px] text-ink-3" data-testid="fu-empty">{history.total > 0 && !owner ? "No open follow-ups. Closed ones are in History below." : "No open follow-ups. Open a product and use Create Follow-Up on one of its Opportunities."}</p> : (
         <>
-          <FollowUpGroup title="Overdue" items={g.overdue} testId="fu-overdue" tone="text-critical" hi={hi} staff={staff} />
-          <FollowUpGroup title="Due Today" items={g.today} testId="fu-today" tone="text-warn" hi={hi} staff={staff} />
+          <FollowUpGroup title="Overdue" items={g.overdue} testId="fu-overdue" tone="text-critical" hi={hi} staff={staff} all={list} />
+          <FollowUpGroup title="Due Today" items={g.today} testId="fu-today" tone="text-warn" hi={hi} staff={staff} all={list} />
           {!g.overdue.length && !g.today.length && <p className="px-5 py-4 text-[13px] text-ink-3" data-testid="fu-none-due"><Check className="mr-1 inline size-4 text-good" />Nothing overdue or due today.</p>}
           {g.later.length > 0 && (
             <details open={laterOpen} className="border-t border-line" data-testid="fu-later">
               <summary className="cursor-pointer list-none px-5 py-2 text-[12.5px] font-medium text-brand hover:underline [&::-webkit-details-marker]:hidden">Coming Up · {g.later.length}</summary>
-              <ul>{g.later.map((f) => <FollowUpRow key={f.id} f={f} hi={f.id === hi} staff={staff} />)}</ul>
+              <ul>{g.later.map((f) => <FollowUpRow key={f.id} f={f} hi={f.id === hi} staff={staff} all={list} />)}</ul>
             </details>
           )}
         </>
@@ -180,7 +180,7 @@ function FollowUpsCard({ list, owner, hi, staff, history }: { list: FollowUp[]; 
             {history.rows.map((f) => (
               <li key={f.id} className="grid grid-cols-1 gap-x-4 gap-y-1 border-t border-line px-5 py-2.5 text-[12.5px] lg:grid-cols-[minmax(180px,1fr)_minmax(240px,2fr)_190px]" data-testid="fu-history-row" data-id={f.id} data-status={f.status} data-owner={f.ownerName ?? ""} data-closed-by={f.closedBy ?? ""}>
                 <div className="min-w-0"><Link href={`/creators/${encodeURIComponent(f.username)}`} className="font-semibold text-ink hover:text-brand">@{f.username}</Link><span className="block truncate text-ink-3">{f.productName}</span></div>
-                <p className="text-ink-2"><Status tone={f.status === "completed" ? "good" : "neutral"} className="mr-1.5 align-middle">{f.status === "completed" ? "Completed" : "Cancelled"}</Status>{f.ask}</p>
+                <p className="text-ink-2"><Status tone={f.status === "completed" ? "good" : "neutral"} className="mr-1.5 align-middle">{f.status === "completed" ? "Completed" : "Cancelled"}</Status>{f.ask}{f.contactChannel && <span className="mt-0.5 block text-[12px] text-ink-3" data-testid="fu-history-contact">Contact logged via {f.contactChannel} · {f.contactAt ? fmtDayLabel(f.contactAt) : ""}</span>}</p>
                 <p className="text-ink-3 lg:text-right" data-testid="fu-history-by">{f.status === "completed" ? "Completed" : "Cancelled"} by {f.closedBy ?? "someone"} · {fmtDayLabel(f.closedAt)}<span className="block">Owner {f.ownerName ?? "none"} · was due {fmtDayLabel(f.dueOn)}</span></p>
               </li>
             ))}
