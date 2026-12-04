@@ -6,8 +6,12 @@ import { ACTION_ICON } from "@/components/ui/icon-set";
 import { gate } from "@/lib/gate";
 import { hasSyncedData } from "@/lib/creators/load";
 import { loadTeam } from "@/lib/affiliate/team";
+import { loadTeamProgress, type StaffRow, type TeamTask } from "@/lib/affiliate/team-progress";
+import { parseRange } from "@/lib/creators/params";
+import { PeriodPicker } from "@/components/products/period-picker";
+import { ExternalLink } from "lucide-react";
 import { WINDOW } from "@/lib/affiliate/outcomes";
-import { fmtDateTimeKL, fmtDayLabel } from "@/lib/time";
+import { fmtDateTimeKL, fmtDayLabel, todayKL } from "@/lib/time";
 import { buttonClasses, Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { Status } from "@/components/ui/status";
 import { Person } from "@/components/execution/ui";
@@ -21,7 +25,72 @@ const pc = (n: number | null) => (n == null ? "–" : `${sign(n)}${Math.abs(Math
 const LOG_ICON: Record<string, React.ComponentType<{ className?: string }>> = { task_done: CheckCircle2, contacted: PhoneCall, promised: CalendarDays, needs_help: Target, paused: Hourglass, note: Users };
 const KIND: Record<string, string> = { contacted: "Contacted", task_done: "Product Action Done", promised: "Promise Recorded", rescheduled: "Moved A Date", needs_help: "Needs Help", paused: "Paused", resumed: "Resumed", note: "Note" };
 
-export default async function TeamPage() {
+const num = (n: number) => n.toLocaleString("en-MY");
+const CH: Record<string, string> = { whatsapp: "WhatsApp", tiktok: "TikTok" };
+const KINDLBL: Record<string, string> = { fresh_video: "Fresh Video", reconnect: "Reconnect", review_video: "Review Video", check_progress: "Check Progress" };
+const GRID = "grid grid-cols-[minmax(150px,1.4fr)_repeat(6,minmax(64px,1fr))] items-center gap-x-2";
+
+function Links({ t }: { t: { creator: string; pk: string; productName: string } }) {
+  return <><Link href={`/creators/${encodeURIComponent(t.creator)}`} className="font-semibold text-ink hover:text-brand" data-testid="tp-creator">@{t.creator}</Link><span className="text-ink-3"> · </span><Link href={`/affiliate/products/${encodeURIComponent(t.pk)}`} className="text-ink-2 hover:text-brand" data-testid="tp-product">{t.productName}</Link></>;
+}
+function Tasks({ title, list, say }: { title: string; list: TeamTask[]; say: (t: TeamTask) => string }) {
+  if (!list.length) return null;
+  return (
+    <div><p className="mb-1 text-[12px] font-semibold text-ink-2">{title}</p>
+      <ul className="space-y-0.5 text-[12.5px]">{list.slice(0, 20).map((t) => <li key={t.id} data-testid="tp-task" data-task={t.id}><Links t={t} /><span className="text-ink-3"> · {KINDLBL[t.kind] ?? t.kind} · {say(t)}</span></li>)}</ul>
+      {list.length > 20 && <p className="mt-0.5 text-[11.5px] text-ink-3">and {list.length - 20} more</p>}
+    </div>
+  );
+}
+function StaffLine({ r, awaitingAll }: { r: StaffRow; awaitingAll: boolean }) {
+  const aw = <span className="text-[12px] font-medium text-warn" data-testid="tp-awaiting">Awaiting sync</span>;
+  return (
+    <details className="group border-t border-line" data-testid="tp-row" data-staff={r.id} data-name={r.name}>
+      <summary className={cn(GRID, "cursor-pointer list-none px-5 py-2.5 text-[13px] hover:bg-surface-2/50 [&::-webkit-details-marker]:hidden")}>
+        <span className="flex min-w-0 items-center gap-2 font-semibold text-ink"><Person name={r.name} size={24} /><span className="truncate">{r.name}</span></span>
+        <span className={cn("tnum text-right", r.overdue ? "font-semibold text-critical" : "text-ink-2")} data-testid="tp-overdue">{num(r.overdue)}</span>
+        <span className="tnum text-right text-ink-2" data-testid="tp-today">{num(r.dueToday)}</span>
+        <span className="tnum text-right text-ink-2" data-testid="tp-completed">{num(r.completed)}</span>
+        <span className="tnum text-right text-ink-2" data-testid="tp-videos">{awaitingAll ? aw : num(r.videos)}</span>
+        <span className="tnum text-right text-ink-2" data-testid="tp-orders">{awaitingAll ? "–" : num(r.orders)}</span>
+        <span className="tnum text-right font-medium text-ink" data-testid="tp-sales">{awaitingAll ? "–" : fmtRM(r.sales)}</span>
+      </summary>
+      <div className="space-y-3 bg-surface-2/40 px-5 py-3" data-testid="tp-evidence">
+        {r.evidence.length > 0 ? (
+          <div>
+            <p className="mb-1 text-[12px] font-semibold text-ink-2">After contact · contacts in these dates{r.awaiting ? ` · ${r.awaiting} awaiting sync` : ""}</p>
+            <ul className="space-y-1.5 text-[12.5px]">
+              {r.evidence.map((c) => (
+                <li key={`${c.contactId}|${c.pk}`} data-testid="tp-contact" data-contact={c.contactId} data-awaiting={c.awaiting ? "1" : "0"}>
+                  <Links t={c} /><span className="text-ink-3"> · contacted {fmtDateTimeKL(c.at)} via {CH[c.channel] ?? c.channel}</span>
+                  {c.awaiting ? <span className="ml-2 font-medium text-warn">Awaiting sync</span> : c.videos.length === 0 ? <span className="ml-2 text-ink-3">no new video yet</span> : (
+                    <ul className="mt-0.5 space-y-0.5 pl-4">
+                      {c.videos.map((v) => (
+                        <li key={v.id} className="flex flex-wrap items-center gap-x-2.5" data-testid="tp-video" data-video={v.id} data-orders={v.orders} data-sales={v.sales.toFixed(2)} data-uncertain={v.uncertain ? "1" : "0"}>
+                          <a href={v.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-mono text-[11.5px] font-medium text-brand hover:underline" aria-label={`Open video ${v.id} on TikTok`}>{v.id}<ExternalLink className="size-3" /></a>
+                          <span className="text-ink-3">posted {fmtDayLabel(v.postedDay)}</span>
+                          {v.uncertain ? <span className="text-warn">Uncertain: same day, not counted</span> : <span className="tnum text-ink-2">{v.orders} {v.orders === 1 ? "order" : "orders"} · {fmtRM(v.sales)}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : <p className="text-[12.5px] text-ink-3">No contacts recorded by {r.name} in these dates.</p>}
+        <div className="grid gap-3 md:grid-cols-3">
+          <Tasks title="Overdue Now" list={r.overdueTasks} say={(t) => `was due ${fmtDayLabel(t.on)}`} />
+          <Tasks title="Due Today" list={r.dueTodayTasks} say={() => "due today"} />
+          <Tasks title="Completed In These Dates" list={r.completedTasks} say={(t) => `done ${fmtDayLabel(t.on)}`} />
+        </div>
+      </div>
+    </details>
+  );
+}
+
+export default async function TeamPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const raw = await searchParams;
   const { denied } = await gate("creators", "Team");
   if (denied) return denied;
   if (!(await hasSyncedData())) {
@@ -35,6 +104,7 @@ export default async function TeamPage() {
   const t = await loadTeam();
   if (!t) return null;
   const o = t.overall;
+  const prog = await loadTeamProgress(parseRange(raw));
 
   return (
     <div className="space-y-6">
@@ -47,6 +117,21 @@ export default async function TeamPage() {
         <StatTile icon={Hourglass} tone="neutral" label="Waiting For Result" value={String(t.activity.waiting)} note={`inside the ${WINDOW} days`} />
         <StatTile icon={Target} tone={o.lift == null ? "neutral" : o.lift >= 0 ? "good" : "critical"} valueTone={o.lift == null ? undefined : o.lift >= 0 ? "good" : "critical"} label="Effect Of The Work" value={o.lift == null ? "Not yet" : pp(o.lift)} note={o.lift == null ? `after ${WINDOW} days` : "vs creators not contacted"} />
       </div>
+
+      <Card data-testid="team-progress">
+        <CardHeader title="Staff Progress" description={`${fmtDayLabel(prog.range.start)} – ${fmtDayLabel(prog.range.end)}. Overdue and Due Today are current workload, by owner. Completed counts tasks the person finished in these dates (cancelled ones are left out). After Contact: new videos tagged with the product, the orders and sales they brought, from the creator's most recent contact before each video.${prog.checkedThrough ? ` Checked through ${fmtDayLabel(prog.checkedThrough)}.` : ""}`}
+          action={<PeriodPicker from={raw.from ?? ""} to={raw.to ?? ""} today={todayKL()} />} />
+        <div className={cn(GRID, "border-t border-line px-5 pt-2 text-right text-[11px] font-medium text-ink-3")}>
+          <span />
+          <span className="col-span-2 text-center text-ink-2" data-testid="tp-group-workload">Current Workload</span>
+          <span />
+          <span className="col-span-3 text-center text-ink-2">After Contact</span>
+        </div>
+        <div className={cn(GRID, "px-5 pb-1.5 text-right text-[11.5px] font-medium text-ink-3")}>
+          <span className="text-left">Staff</span><span>Overdue Now</span><span>Due Today</span><span>Completed</span><span>New Videos</span><span>Orders</span><span>Sales</span>
+        </div>
+        {prog.rows.length === 0 ? <p className="border-t border-line px-5 py-5 text-[14px] text-ink-3">No staff yet.</p> : prog.rows.map((r) => <StaffLine key={r.id} r={r} awaitingAll={r.contacts > 0 && r.awaiting === r.contacts} />)}
+      </Card>
 
       <Card data-testid="team-people">
         <CardHeader title="Per Person" description="Contacts recorded (from Actions and from product actions) and product actions marked Done. For the finished contacts (older than 14 days) how the creators' sales moved compared with creators nobody contacted." />
