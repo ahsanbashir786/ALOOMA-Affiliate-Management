@@ -338,6 +338,36 @@ async function login(p, email) {
     const pr = await p.locator("[data-testid=content-rows] [data-open-product]").allInnerTexts();
     ok(pr.length === 0 || new Set(pr.map((t) => t.trim())).size === 1, `step 2: Content lists with a product chosen hold only that product (${pr.length} rows)`);
   }
+  // Step 3: Opportunities on the product screen: three ranked lists with creator, ask and evidence; recalculated for product and dates.
+  {
+    const opps = async (url) => {
+      await p.goto(BASE + url, { waitUntil: "networkidle" });
+      const out = {};
+      for (const t of ["fresh", "reconnect", "review"]) {
+        const card = p.getByTestId(`op-${t}`);
+        const more = card.getByTestId(`op-${t}-more`); if (await more.count()) await more.click();
+        out[t] = { count: Number(await card.getAttribute("data-count")), items: await card.locator(`[data-testid=op-${t}-item]`).evaluateAll((els) => els.map((e) => ({ c: e.getAttribute("data-creator"), v: e.getAttribute("data-video"), r: Number(e.getAttribute("data-rank")), ask: e.querySelector("[data-testid=op-ask]")?.textContent ?? "", ev: e.querySelector("[data-testid=op-evidence]")?.textContent ?? "", link: e.querySelector("[data-testid=op-link]")?.getAttribute("href") ?? "" }))), empty: await card.getByTestId(`op-${t}-empty`).count() };
+      }
+      return out;
+    };
+    const sig = (o) => JSON.stringify(["fresh", "reconnect", "review"].map((t) => o[t].items.map((x) => x.c + x.v)));
+    const A = await opps("/affiliate/products/bs_nwp_set");
+    ok(await p.getByTestId("pd-opps").count() === 1 && await p.getByTestId("pd-kpis").count() === 1 && await p.getByTestId("pd-creators").count() === 1, "step 3: the product screen shows Opportunities above the creators, with the totals still there");
+    for (const t of ["fresh", "reconnect", "review"]) {
+      const o = A[t];
+      ok(o.items.length === o.count && (o.count > 0 ? o.empty === 0 : o.empty === 1) && o.items.every((x, i) => x.r === i + 1), `step 3: ${t}: ${o.count} ranked suggestions, all listed after Show More (or a clear empty state)`);
+      ok(o.items.every((x) => x.c && x.ask.length > 10 && x.ev.length > 5), `step 3: ${t}: every suggestion shows creator, ask and evidence${o.items[0] ? ` (e.g. @${o.items[0].c}: ${o.items[0].ev.slice(0, 70)})` : ""}`);
+    }
+    ok(["fresh", "review"].every((t) => A[t].items.every((x) => x.v && x.link.includes(`/video/${x.v}`))), "step 3: Fresh Video and Review suggestions link to the video on TikTok");
+    ok(A.reconnect.items.every((x) => /Period before: \d+ orders?/.test(x.ev) && /RM/.test(x.ev) && /0 orders now/.test(x.ev)), "step 3: Reconnect shows the previous orders and sales, and 0 orders now");
+    ok(A.review.items.every((x) => /days live/.test(x.ev) && /0 orders/.test(x.ev) && Number((x.ev.match(/(\d+) days live/) || [])[1]) >= 7), "step 3: Review shows the posting day, days live (7+) and 0 orders");
+    const B = await opps("/affiliate/products/quilt");
+    ok(sig(A) !== sig(B), `step 3: another product gives other suggestions (bs_nwp_set ${A.fresh.count}/${A.reconnect.count}/${A.review.count}, quilt ${B.fresh.count}/${B.reconnect.count}/${B.review.count})`);
+    const C = await opps("/affiliate/products/bs_nwp_set?from=2026-10-01&to=2026-10-28");
+    ok(sig(A) !== sig(C) && /1 Oct/.test(await p.getByTestId("pd-dates").innerText()), `step 3: other dates recalculate (1–28 Oct: ${C.fresh.count}/${C.reconnect.count}/${C.review.count})`);
+    const L = await opps("/affiliate/products/bs_nwp_set?from=2000-01-01&to=2026-12-04");
+    ok(L.fresh.empty === 1 && L.reconnect.empty === 1 && /Lifetime/.test(await p.getByTestId("op-reconnect").innerText()), "step 3: Lifetime shows an empty state for Fresh Video and Reconnect");
+  }
   for (const srt of ["sales", "drop", "growth"]) { await p.goto(BASE + "/affiliate/products?sort=" + srt, { waitUntil: "networkidle" }); ok((await p.locator("[data-testid=prod-row]").count()) === prodRows, `products: sort "${srt}" keeps every product`); }
   const pa = await p.locator("aside nav a[aria-current=page]").allInnerTexts();
   ok(pa.length === 1 && /^Products$/.test(pa[0].trim()), `menu: only Products is lit there (${pa.join("|")})`);

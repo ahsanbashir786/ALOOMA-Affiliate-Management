@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Clapperboard, ExternalLink, Gift, Package, Radio, ShoppingBag, UsersRound, Wallet } from "lucide-react";
+import { ArrowLeft, ChevronRight, Clapperboard, ExternalLink, Gift, Lightbulb, Package, Radio, RotateCcw, SearchCheck, ShoppingBag, UsersRound, Video, Wallet } from "lucide-react";
 import { gate } from "@/lib/gate";
 import { hasSyncedData } from "@/lib/creators/load";
 import { parseRange } from "@/lib/creators/params";
 import { resolvePeriod } from "@/lib/products/analysis";
 import { loadProductDetail, type DetailCreator, type DetailVideo } from "@/lib/products/detail";
 import { isProductKey, UNMAPPED } from "@/lib/products/catalog";
-import { fmtDayLabel, fmtFullDay, todayKL } from "@/lib/time";
+import { FRESH_MIN_ORDERS, GRACE_DAYS, TOP, productOpportunities, type Opportunities } from "@/lib/products/opportunities";
+import { addDaysISO, fmtDayLabel, fmtFullDay, todayKL } from "@/lib/time";
 import { href, one, type SP } from "@/lib/url";
 import { LIFETIME_FROM } from "@/lib/range";
 import { pageOf, sizeFrom } from "@/lib/paging";
@@ -61,6 +62,102 @@ function VideoRow({ v }: { v: DetailVideo }) {
   );
 }
 
+const plural = (n: number, w: string) => `${n.toLocaleString("en-MY")} ${w}${n === 1 ? "" : "s"}`;
+
+function TikTokLink({ v }: { v: DetailVideo }) {
+  return v.url ? <a href={v.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-medium text-brand hover:underline" data-testid="op-link" aria-label={`Open video ${v.id} on TikTok`}>Open Video<ExternalLink className="size-3" /></a> : null;
+}
+
+/** One suggestion: who, what to ask for, and the evidence. */
+function Suggestion({ creator, ask, children, rank, testId, video }: { creator: string; ask: string; children: React.ReactNode; rank: number; testId: string; video?: string | null }) {
+  return (
+    <li className="flex gap-3 border-t border-line px-4 py-3 first:border-t-0" data-testid={testId} data-creator={creator} data-video={video ?? undefined} data-rank={rank}>
+      <span className="tnum mt-1 w-4 shrink-0 text-right text-[11.5px] font-medium text-ink-3">{rank}</span>
+      <Avatar name={creator} size={28} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <span className="truncate text-[13px] font-semibold text-ink">@{creator}</span>
+          <OpenPanelButton username={creator} label="Creator details" className="text-[11.5px] font-medium text-brand hover:underline" />
+        </div>
+        <p className="text-[12.5px] font-medium text-ink-2" data-testid="op-ask">{ask}</p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-ink-3" data-testid="op-evidence">{children}</div>
+      </div>
+    </li>
+  );
+}
+
+/** A ranked list: the top few, the rest behind "Show more", and a plain empty state. */
+function OpList<T>({ items, render, empty, testId }: { items: T[]; render: (x: T, rank: number) => React.ReactNode; empty: string; testId: string }) {
+  if (!items.length) return <p className="px-4 py-5 text-[12.5px] text-ink-3" data-testid={`${testId}-empty`}>{empty}</p>;
+  return (
+    <>
+      <ul>{items.slice(0, TOP).map((x, i) => render(x, i + 1))}</ul>
+      {items.length > TOP && (
+        <details className="border-t border-line">
+          <summary className="cursor-pointer list-none px-4 py-2 text-[12px] font-medium text-brand hover:underline [&::-webkit-details-marker]:hidden" data-testid={`${testId}-more`}>Show {items.length - TOP} more</summary>
+          <ul>{items.slice(TOP).map((x, i) => render(x, TOP + i + 1))}</ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+function OpCard({ icon: Icon, title, count, rule, children, testId }: { icon: typeof Video; title: string; count: number; rule: string; children: React.ReactNode; testId: string }) {
+  return (
+    <Card className="flex flex-col overflow-hidden" data-testid={testId} data-count={count}>
+      <div className="border-b border-line px-4 py-3">
+        <h3 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink"><Icon className="size-4 text-brand" />{title}<span className="tnum ml-auto rounded-full bg-surface-2 px-2 text-[11.5px] font-medium text-ink-2">{count}</span></h3>
+        <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">{rule}</p>
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+function OpportunitiesSection({ o, periodEnd }: { o: Opportunities; periodEnd: string }) {
+  const lifeNote = "Choose dates to see this. Lifetime has no earlier period to compare.";
+  return (
+    <section className="space-y-3" data-testid="pd-opps">
+      <h2 className="flex items-center gap-1.5 text-[14px] font-semibold text-ink">
+        <Lightbulb className="size-4 text-brand" />Opportunities
+        <InfoTip label="How these are picked">Only this product&apos;s own sales, videos and samples in the chosen dates are used: activity for another product never puts a creator here. Each list is ranked by the evidence shown: Ask For A Fresh Video by the older video&apos;s orders in these dates; Reconnect by sales in the period before; Review by days live with no orders. The top {TOP} show first.</InfoTip>
+      </h2>
+      <div className="grid gap-3 lg:grid-cols-3">
+        <OpCard icon={Video} title="Ask For A Fresh Video" count={o.fresh.length} testId="op-fresh" rule={`An older video still brought ${FRESH_MIN_ORDERS}+ orders in these dates, and no new video for this product was posted in them.`}>
+          <OpList items={o.fresh} testId="op-fresh" empty={o.notes.lifetime ? lifeNote : o.notes.freshBelowMin ? `No one yet. ${plural(o.notes.freshBelowMin, "creator")} had an older video with just 1 order: too little to go on.` : "No one yet. No older video sold this product in these dates without a new one."}
+            render={(x, i) => (
+              <Suggestion key={x.creator} creator={x.creator} rank={i} testId="op-fresh-item" video={x.video.id} ask="Ask for a new video. Use their older video as the reference.">
+                <span className="tnum">Posted {x.video.posted ? fmtDayLabel(x.video.posted) : "–"} · <b className="font-semibold text-ink">{plural(x.video.orders, "order")}</b> · {fmtRM(x.video.sales)} in these dates</span>
+                {x.otherOlder > 0 && <span>· +{plural(x.otherOlder, "other older video")}</span>}
+                <span>· 0 new videos</span>
+                <TikTokLink v={x.video} />
+              </Suggestion>
+            )} />
+        </OpCard>
+        <OpCard icon={RotateCcw} title="Reconnect With A Past Seller" count={o.reconnect.length} testId="op-reconnect" rule="Sold this product in the period before, and has 0 orders of it in these dates.">
+          <OpList items={o.reconnect} testId="op-reconnect" empty={o.notes.lifetime ? lifeNote : "No one. Everyone who sold this product in the period before is still selling it."}
+            render={(x, i) => (
+              <Suggestion key={x.creator} creator={x.creator} rank={i} testId="op-reconnect-item" ask="Follow up and ask what would help them sell it again.">
+                <span className="tnum">Period before: <b className="font-semibold text-ink">{plural(x.prevOrders, "order")}</b> · {fmtRM(x.prevSales)} · last sale {fmtDayLabel(x.lastSale)}</span>
+                <span>· 0 orders now</span>
+              </Suggestion>
+            )} />
+        </OpCard>
+        <OpCard icon={SearchCheck} title="Review A Video With Zero Orders" count={o.review.length} testId="op-review" rule={`Tagged with this product, posted in these dates, 0 orders. Posts newer than ${GRACE_DAYS} days get time first.`}>
+          <OpList items={o.review} testId="op-review" empty={o.notes.tooNew ? `Nothing to review yet. ${plural(o.notes.tooNew, "video")} with 0 orders ${o.notes.tooNew === 1 ? "is" : "are"} under ${GRACE_DAYS} days old (posted after ${fmtDayLabel(addDaysISO(periodEnd, -GRACE_DAYS))}).` : "Nothing to review. Every video tagged in these dates has orders, or none was posted."}
+            render={(x, i) => (
+              <Suggestion key={`${x.creator}:${x.video.id}`} creator={x.creator} rank={i} testId="op-review-item" video={x.video.id} ask="Review the video with them: hook, product shown, and the product link.">
+                <span className="tnum">Posted {fmtDayLabel(x.video.posted!)} · {plural(x.daysLive, "day")} live · <b className="font-semibold text-ink">0 orders</b></span>
+                <TikTokLink v={x.video} />
+              </Suggestion>
+            )} />
+          {o.review.length > 0 && o.notes.tooNew > 0 && <p className="mt-auto border-t border-line px-4 py-2 text-[11.5px] text-ink-3" data-testid="op-review-new">{plural(o.notes.tooNew, "newer video")} with 0 orders {o.notes.tooNew === 1 ? "is" : "are"} under {GRACE_DAYS} days old: not listed yet.</p>}
+        </OpCard>
+      </div>
+    </section>
+  );
+}
+
 export default async function ProductDetailPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<SP> }) {
   const { denied } = await gate(["creators", "products"], "Products");
   if (denied) return denied;
@@ -91,6 +188,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
   const keep = { from: raw.from || undefined, to: raw.to || undefined, show: show || undefined, q: raw.q || undefined };
   const self = `/affiliate/products/${encodeURIComponent(key)}`;
   const life = period.start <= LIFETIME_FROM;
+  const opps = productOpportunities(d, period, life);
   // The same product and dates open the same figures in Creators and Content.
   const toCreators = (creator?: string) => href("/creators", { product: key, q: creator, from: period.start, to: period.end });
   const toVideos = (creator?: string) => href("/affiliate/content", { product: key, creator, tab: "dates", from: period.start, to: period.end });
@@ -112,6 +210,8 @@ export default async function ProductDetailPage({ params, searchParams }: { para
         <StatTile icon={Clapperboard} label="Videos Posted" value={d.totals.videos.toLocaleString("en-MY")} note="tagged with this product" />
         <StatTile icon={Gift} label="Samples Given" value={d.totals.samples.toLocaleString("en-MY")} note="of this product" className="col-span-2 lg:col-span-1" />
       </div>
+
+      <OpportunitiesSection o={opps} periodEnd={period.end} />
 
       <Card className="overflow-hidden" data-testid="pd-creators">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">

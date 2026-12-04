@@ -44,6 +44,8 @@ export type DetailCreator = {
   orders: number;
   sales: number;
   prevSales: number;
+  /** Orders of this product in the equal period just before the chosen dates. */
+  prevOrders: number;
   otherProducts: number;
   /** Why this creator is on the list. */
   via: { sample: boolean; video: boolean; sale: boolean };
@@ -54,6 +56,8 @@ export type ProductDetail = {
   name: string;
   totals: { sales: { now: number; prev: number }; orders: { now: number; prev: number }; sellers: number; videos: number; samples: number };
   creators: DetailCreator[];
+  /** Every creator who sold this product in the period before, with what they sold then and in the chosen dates (Lifetime: empty). */
+  previous: { creator: string; prevOrders: number; prevSales: number; lastSale: string; orders: number }[];
 };
 
 export async function loadProductDetail(key: string, period: Period): Promise<ProductDetail> {
@@ -89,14 +93,14 @@ export async function loadProductDetail(key: string, period: Period): Promise<Pr
   const taggedIds = new Set(tagged.map((t) => t.id));
 
   const inNow = (d: string | null) => !!d && d >= period.start && d <= period.end;
-  type Acc = { creator: string; samples: number; samplesBefore: number; videosPosted: number; orders: Set<string>; sales: number; prevSales: number; via: DetailCreator["via"]; videos: Map<string, DetailVideo & { oids: Set<string> }> };
+  type Acc = { creator: string; samples: number; samplesBefore: number; videosPosted: number; orders: Set<string>; sales: number; prevSales: number; prevOids: Set<string>; lastPrev: string; via: DetailCreator["via"]; videos: Map<string, DetailVideo & { oids: Set<string> }> };
   const map = new Map<string, Acc>();
-  const C = (c: string): Acc => map.get(c) ?? (map.set(c, { creator: c, samples: 0, samplesBefore: 0, videosPosted: 0, orders: new Set(), sales: 0, prevSales: 0, via: { sample: false, video: false, sale: false }, videos: new Map() }), map.get(c)!);
+  const C = (c: string): Acc => map.get(c) ?? (map.set(c, { creator: c, samples: 0, samplesBefore: 0, videosPosted: 0, orders: new Set(), sales: 0, prevSales: 0, prevOids: new Set(), lastPrev: "", via: { sample: false, video: false, sale: false }, videos: new Map() }), map.get(c)!);
   const V = (a: Acc, k: string, v: Omit<DetailVideo, "orders" | "sales">) => a.videos.get(k) ?? (a.videos.set(k, { ...v, orders: 0, sales: 0, oids: new Set() }), a.videos.get(k)!);
   const totals = { sales: { now: 0, prev: 0 }, orders: { now: new Set<string>(), prev: new Set<string>() }, sellers: new Set<string>(), videos: 0, samples: 0 };
 
   for (const l of lines) {
-    if (!inNow(l.day)) { totals.sales.prev += l.pay; totals.orders.prev.add(l.oid); C(l.creator).prevSales += l.pay; continue; }
+    if (!inNow(l.day)) { totals.sales.prev += l.pay; totals.orders.prev.add(l.oid); const p = C(l.creator); p.prevSales += l.pay; p.prevOids.add(l.oid); if (l.day > p.lastPrev) p.lastPrev = l.day; continue; }
     const a = C(l.creator);
     a.via.sale = true; a.orders.add(l.oid); a.sales += l.pay;
     totals.sales.now += l.pay; totals.orders.now.add(l.oid); totals.sellers.add(l.creator);
@@ -121,7 +125,7 @@ export async function loadProductDetail(key: string, period: Period): Promise<Pr
   const creators: DetailCreator[] = [...map.values()]
     .filter((a) => a.via.sale || a.via.video || a.via.sample)
     .map((a) => ({
-      creator: a.creator, samples: a.samples, samplesBefore: a.samplesBefore, videosPosted: a.videosPosted, orders: a.orders.size, sales: a.sales, prevSales: a.prevSales,
+      creator: a.creator, samples: a.samples, samplesBefore: a.samplesBefore, videosPosted: a.videosPosted, orders: a.orders.size, sales: a.sales, prevSales: a.prevSales, prevOrders: a.prevOids.size,
       otherProducts: others.get(a.creator) ?? 0, via: a.via,
       videos: [...a.videos.values()].map(({ oids, ...v }) => ({ ...v, orders: oids.size }))
         .sort((x, y) => (x.kind === "none" ? 1 : 0) - (y.kind === "none" ? 1 : 0) || y.orders - x.orders || y.sales - x.sales || (y.posted ?? "").localeCompare(x.posted ?? "")),
@@ -132,5 +136,7 @@ export async function loadProductDetail(key: string, period: Period): Promise<Pr
     key, name: productName(key),
     totals: { sales: totals.sales, orders: { now: totals.orders.now.size, prev: totals.orders.prev.size }, sellers: totals.sellers.size, videos: totals.videos, samples: totals.samples },
     creators,
+    previous: [...map.values()].filter((a) => a.prevOids.size > 0)
+      .map((a) => ({ creator: a.creator, prevOrders: a.prevOids.size, prevSales: a.prevSales, lastSale: a.lastPrev, orders: a.orders.size })),
   };
 }
