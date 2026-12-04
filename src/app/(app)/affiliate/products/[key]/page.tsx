@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, Clapperboard, ExternalLink, Gift, Lightbulb, Package, Radio, RotateCcw, SearchCheck, ShoppingBag, UsersRound, Video, Wallet } from "lucide-react";
 import { gate } from "@/lib/gate";
+import { can } from "@/lib/can";
+import { creatorOwners, openFollowUpsFor, sameKey, type FollowUpKind } from "@/lib/follow-ups";
+import { getHandler, staffList } from "@/lib/affiliate/work";
+import { FollowUpButton } from "@/components/products/follow-up-button";
 import { hasSyncedData } from "@/lib/creators/load";
 import { parseRange } from "@/lib/creators/params";
 import { resolvePeriod } from "@/lib/products/analysis";
@@ -69,7 +73,7 @@ function TikTokLink({ v }: { v: DetailVideo }) {
 }
 
 /** One suggestion: who, what to ask for, and the evidence. */
-function Suggestion({ creator, ask, children, rank, testId, video }: { creator: string; ask: string; children: React.ReactNode; rank: number; testId: string; video?: string | null }) {
+function Suggestion({ creator, ask, children, rank, testId, video, action }: { creator: string; ask: string; children: React.ReactNode; rank: number; testId: string; video?: string | null; action?: React.ReactNode }) {
   return (
     <li className="flex gap-3 border-t border-line px-4 py-3 first:border-t-0" data-testid={testId} data-creator={creator} data-video={video ?? undefined} data-rank={rank}>
       <span className="tnum mt-1 w-4 shrink-0 text-right text-[11.5px] font-medium text-ink-3">{rank}</span>
@@ -81,6 +85,7 @@ function Suggestion({ creator, ask, children, rank, testId, video }: { creator: 
         </div>
         <p className="text-[12.5px] font-medium text-ink-2" data-testid="op-ask">{ask}</p>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-ink-3" data-testid="op-evidence">{children}</div>
+        {action}
       </div>
     </li>
   );
@@ -114,7 +119,10 @@ function OpCard({ icon: Icon, title, count, rule, children, testId }: { icon: ty
   );
 }
 
-function OpportunitiesSection({ o, periodEnd }: { o: Opportunities; periodEnd: string }) {
+/** What a follow-up starts from: the kind, creator, video, the recommended ask and the evidence in words. */
+type FollowFrom = { kind: FollowUpKind; creator: string; video: DetailVideo | null; ask: string; evidence: string };
+
+function OpportunitiesSection({ o, periodEnd, follow, span, prevSpan }: { o: Opportunities; periodEnd: string; follow: (f: FollowFrom) => React.ReactNode; span: string; prevSpan: string }) {
   const lifeNote = "Choose dates to see this. Lifetime has no earlier period to compare.";
   return (
     <section className="space-y-3" data-testid="pd-opps">
@@ -126,7 +134,8 @@ function OpportunitiesSection({ o, periodEnd }: { o: Opportunities; periodEnd: s
         <OpCard icon={Video} title="Ask For A Fresh Video" count={o.fresh.length} testId="op-fresh" rule={`An older video still brought ${FRESH_MIN_ORDERS}+ orders in these dates, and no new video for this product was posted in them.`}>
           <OpList items={o.fresh} testId="op-fresh" empty={o.notes.lifetime ? lifeNote : o.notes.freshBelowMin ? `No one yet. ${plural(o.notes.freshBelowMin, "creator")} had an older video with just 1 order: too little to go on.` : "No one yet. No older video sold this product in these dates without a new one."}
             render={(x, i) => (
-              <Suggestion key={x.creator} creator={x.creator} rank={i} testId="op-fresh-item" video={x.video.id} ask="Ask for a new video. Use their older video as the reference.">
+              <Suggestion key={x.creator} creator={x.creator} rank={i} testId="op-fresh-item" video={x.video.id} ask="Ask for a new video. Use their older video as the reference."
+                action={follow({ kind: "fresh_video", creator: x.creator, video: x.video, ask: `Ask @${x.creator} for a new video of this product. Use their older video (posted ${x.video.posted ? fmtDayLabel(x.video.posted) : "earlier"}) as the reference: it still brought ${plural(x.video.orders, "order")} in these dates.`, evidence: `Older video posted ${x.video.posted ? fmtDayLabel(x.video.posted) : "–"}: ${plural(x.video.orders, "order")}, ${fmtRM(x.video.sales)} in ${span}; 0 new videos` })}>
                 <span className="tnum">Posted {x.video.posted ? fmtDayLabel(x.video.posted) : "–"} · <b className="font-semibold text-ink">{plural(x.video.orders, "order")}</b> · {fmtRM(x.video.sales)} in these dates</span>
                 {x.otherOlder > 0 && <span>· +{plural(x.otherOlder, "other older video")}</span>}
                 <span>· 0 new videos</span>
@@ -137,7 +146,8 @@ function OpportunitiesSection({ o, periodEnd }: { o: Opportunities; periodEnd: s
         <OpCard icon={RotateCcw} title="Reconnect With A Past Seller" count={o.reconnect.length} testId="op-reconnect" rule="Sold this product in the period before, and has 0 orders of it in these dates.">
           <OpList items={o.reconnect} testId="op-reconnect" empty={o.notes.lifetime ? lifeNote : "No one. Everyone who sold this product in the period before is still selling it."}
             render={(x, i) => (
-              <Suggestion key={x.creator} creator={x.creator} rank={i} testId="op-reconnect-item" ask="Follow up and ask what would help them sell it again.">
+              <Suggestion key={x.creator} creator={x.creator} rank={i} testId="op-reconnect-item" ask="Follow up and ask what would help them sell it again."
+                action={follow({ kind: "reconnect", creator: x.creator, video: null, ask: `Follow up with @${x.creator}: they sold this product before (${plural(x.prevOrders, "order")}, ${fmtRM(x.prevSales)}) and none in these dates. Ask what would help them sell it again.`, evidence: `${prevSpan}: ${plural(x.prevOrders, "order")}, ${fmtRM(x.prevSales)}, last sale ${fmtDayLabel(x.lastSale)}; 0 orders in ${span}` })}>
                 <span className="tnum">Period before: <b className="font-semibold text-ink">{plural(x.prevOrders, "order")}</b> · {fmtRM(x.prevSales)} · last sale {fmtDayLabel(x.lastSale)}</span>
                 <span>· 0 orders now</span>
               </Suggestion>
@@ -146,7 +156,8 @@ function OpportunitiesSection({ o, periodEnd }: { o: Opportunities; periodEnd: s
         <OpCard icon={SearchCheck} title="Review A Video With Zero Orders" count={o.review.length} testId="op-review" rule={`Tagged with this product, posted in these dates, 0 orders. Posts newer than ${GRACE_DAYS} days get time first.`}>
           <OpList items={o.review} testId="op-review" empty={o.notes.tooNew ? `Nothing to review yet. ${plural(o.notes.tooNew, "video")} with 0 orders ${o.notes.tooNew === 1 ? "is" : "are"} under ${GRACE_DAYS} days old (posted after ${fmtDayLabel(addDaysISO(periodEnd, -GRACE_DAYS))}).` : "Nothing to review. Every video tagged in these dates has orders, or none was posted."}
             render={(x, i) => (
-              <Suggestion key={`${x.creator}:${x.video.id}`} creator={x.creator} rank={i} testId="op-review-item" video={x.video.id} ask="Review the video with them: hook, product shown, and the product link.">
+              <Suggestion key={`${x.creator}:${x.video.id}`} creator={x.creator} rank={i} testId="op-review-item" video={x.video.id} ask="Review the video with them: hook, product shown, and the product link."
+                action={follow({ kind: "review_video", creator: x.creator, video: x.video, ask: `Review the video posted ${fmtDayLabel(x.video.posted!)} with @${x.creator}: 0 orders after ${plural(x.daysLive, "day")}. Check the hook, how the product is shown, and the product link.`, evidence: `Posted ${fmtDayLabel(x.video.posted!)}, ${plural(x.daysLive, "day")} live, 0 orders in ${span}` })}>
                 <span className="tnum">Posted {fmtDayLabel(x.video.posted!)} · {plural(x.daysLive, "day")} live · <b className="font-semibold text-ink">0 orders</b></span>
                 <TikTokLink v={x.video} />
               </Suggestion>
@@ -159,7 +170,7 @@ function OpportunitiesSection({ o, periodEnd }: { o: Opportunities; periodEnd: s
 }
 
 export default async function ProductDetailPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<SP> }) {
-  const { denied } = await gate(["creators", "products"], "Products");
+  const { user, denied } = await gate(["creators", "products"], "Products");
   if (denied) return denied;
   const { key: rawKey } = await params;
   const key = decodeURIComponent(rawKey);
@@ -189,6 +200,19 @@ export default async function ProductDetailPage({ params, searchParams }: { para
   const self = `/affiliate/products/${encodeURIComponent(key)}`;
   const life = period.start <= LIFETIME_FROM;
   const opps = productOpportunities(d, period, life);
+  // Follow-ups: who can save them, the default owner (the creator's own owner first), and which opportunities are already assigned.
+  const canAct = can(user, "creators") && !user.readOnly;
+  const oppCreators = [...new Set([...opps.fresh, ...opps.reconnect, ...opps.review].map((x) => x.creator))];
+  const [staff, owners, open, handler] = await Promise.all([canAct ? staffList() : Promise.resolve([]), creatorOwners(oppCreators), openFollowUpsFor(key), getHandler()]);
+  const isStaff = (id: string | null | undefined) => !!id && staff.some((x) => x.id === id);
+  const dueDefault = addDaysISO(todayKL(), 2);
+  const follow = (f: FollowFrom) => {
+    const own = owners.get(f.creator);
+    const [ownerId, ownerWhy] = isStaff(own) ? [own!, "The creator's owner"] : isStaff(handler?.id) ? [handler!.id, "No creator owner: the affiliate handler"] : isStaff(user.id) ? [user.id, "No creator owner: you"] : [null, "No creator owner: choose one"];
+    const a = open.get(sameKey(f.kind, f.creator, key, f.video?.id));
+    return <FollowUpButton kind={f.kind} username={f.creator} productKey={key} productName={d.name} ask={f.ask} videoId={f.video?.id ?? null} videoUrl={f.video?.url ?? null} evidence={f.evidence} periodFrom={life ? null : period.start} periodTo={period.end}
+      staff={staff} ownerId={ownerId} ownerWhy={ownerWhy} dueOn={dueDefault} assigned={a ? { id: a.id, owner: a.ownerName, dueOn: a.dueOn } : null} canAct={canAct} />;
+  };
   // The same product and dates open the same figures in Creators and Content.
   const toCreators = (creator?: string) => href("/creators", { product: key, q: creator, from: period.start, to: period.end });
   const toVideos = (creator?: string) => href("/affiliate/content", { product: key, creator, tab: "dates", from: period.start, to: period.end });
@@ -211,7 +235,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
         <StatTile icon={Gift} label="Samples Given" value={d.totals.samples.toLocaleString("en-MY")} note="of this product" className="col-span-2 lg:col-span-1" />
       </div>
 
-      <OpportunitiesSection o={opps} periodEnd={period.end} />
+      <OpportunitiesSection o={opps} periodEnd={period.end} follow={follow} span={life ? "Lifetime" : `${fmtDayLabel(period.start)} – ${fmtDayLabel(period.end)}`} prevSpan={`${fmtDayLabel(period.prevStart)} – ${fmtDayLabel(period.prevEnd)}`} />
 
       <Card className="overflow-hidden" data-testid="pd-creators">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
