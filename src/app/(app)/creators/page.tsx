@@ -25,6 +25,7 @@ import { CreatorFilters } from "@/components/creators/creator-filters";
 import { LineAction } from "@/components/creators/line-action";
 import { SkuSampled } from "@/components/creators/sku-sampled";
 import { ChipCount, chipClass } from "@/components/ui/crm";
+import { LIFETIME_FROM } from "@/lib/range";
 import { Status } from "@/components/ui/status";
 import { Avatar } from "@/components/creators/avatar";
 import { TierBadge } from "@/components/creators/tier-badge";
@@ -43,7 +44,7 @@ function StageIcon({ stage }: { stage: string }) {
 
 export const metadata: Metadata = { title: "Creators" };
 const SIZE = 50;
-const COLS = "lg:grid-cols-[minmax(220px,1.25fr)_minmax(90px,1fr)_minmax(56px,0.7fr)_52px_64px_84px_96px_minmax(100px,1.1fr)_minmax(90px,0.9fr)]";
+const COLS = "lg:grid-cols-[minmax(210px,1.15fr)_minmax(110px,0.9fr)_minmax(130px,1.1fr)_56px_64px_84px_96px_minmax(100px,1.05fr)_minmax(90px,0.9fr)]";
 const TONE: Record<CreatorStatus, "good" | "brand" | "warn" | "critical" | "neutral"> = { Winner: "good", Rising: "good", Steady: "neutral", Slipping: "warn", Quiet: "warn", Silent: "critical", Waiting: "neutral", Posted: "brand", New: "brand", Paused: "neutral" };
 /** Change between now and before, as a percentage and a number: "▲ 12% (+56)". `good` says whether going up is good news. */
 const rmShort = (n: number) => (n <= 0 ? "–" : fmtRM(n));
@@ -64,13 +65,25 @@ function Gmv({ l }: { l: DirLine }) {
     </div>
   );
 }
-function Videos({ l }: { l: DirLine }) {
-  const sold = l.videosSoldOnly ?? 0;
+/** The product on a line: a link to its screen (same dates). A line linked only by a video or a sale says so. */
+function ProductName({ l, q }: { l: DirLine; q: { from?: string; to?: string } }) {
+  const inner = <span className={cn("text-[13.5px] leading-snug", l.noSample ? "text-ink-3" : "font-medium text-ink")} title={l.name}>{l.name}</span>;
   return (
-    <div className="tnum">
-      <p className="text-[15px] font-semibold text-ink">{l.videos || "–"}</p>
-      {l.videos > 0 && <p className="text-[12px] text-ink-3">{l.lastVideoOn ? `last ${fmtDayLabel(l.lastVideoOn)}` : sold >= l.videos ? "from sales" : "date unknown"}</p>}
-      {sold > 0 && sold < l.videos && <p className="text-[12px] text-ink-3" title={`${l.videos - sold} videos are in TikTok's video list. ${sold} more were found only because they produced sales. Older videos that sold nothing may be missing.`}>+{sold} from sales</p>}
+    <div className="min-w-0">
+      {l.pid ? <Link href={href(`/affiliate/products/${encodeURIComponent(l.pid)}`, q)} className="hover:text-brand hover:underline" data-testid="line-product-link" aria-label={`${l.name}: open the product with these dates`}>{inner}</Link> : inner}
+      {l.linkedOnly && <span className="mt-0.5 block text-[11.5px] text-ink-3">Also linked</span>}
+    </div>
+  );
+}
+
+function Videos({ l, to }: { l: DirLine; to?: string }) {
+  // Videos TIKTOK shows with this product, posted in the dates: the same count as the product screen. Older or untagged videos that sold are counted apart.
+  const n = l.videosPosted ?? l.videos, other = l.videosOtherSold ?? 0;
+  return (
+    <div className="tnum" data-testid="line-videos">
+      <p className="text-[15px] font-semibold text-ink">{to && (n > 0 || other > 0) ? <Link href={to} className="hover:text-brand hover:underline" title="Open these videos in Content">{n || "–"}</Link> : n || "–"}</p>
+      {n > 0 && l.lastVideoOn && <p className="text-[12px] text-ink-3">last {fmtDayLabel(l.lastVideoOn)}</p>}
+      {other > 0 && <p className="text-[12px] text-ink-3" title="Videos that sold this product in these dates but were not tagged with it and posted in them (older videos, or not tagged). They are listed in Content.">+{other} other sold</p>}
     </div>
   );
 }
@@ -160,6 +173,9 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
     const cur = values.sort === desc ? "desc" : values.sort === asc ? "asc" : null;
     return <Link href={sortHref(cur === "desc" ? asc : desc)} scroll={false} aria-label={`Sort by ${label}`} className={cn("inline-flex items-center gap-1 hover:text-ink", cur && "text-ink")}>{label}<span aria-hidden className="text-[11px]">{cur === "desc" ? "▼" : cur === "asc" ? "▲" : "↕"}</span></Link>;
   };
+  // The chosen dates travel with every link out of this screen; with no dates chosen (All Time) the links say Lifetime, so the figures stay comparable.
+  const dateQ = opts.range ? { from: opts.range.start, to: opts.range.end } : { from: LIFETIME_FROM, to: todayKL() };
+  const videosLink = (username: string, l: DirLine) => (l.pid ? href("/affiliate/content", { product: l.pid, creator: username, tab: "dates", ...dateQ }) : undefined);
   const statsAll = (r: DirRow) => r.allLines.filter((l) => (l.sampled ?? !l.noSample)).map(statsOf);
   const page = opts.page ?? 1;
   const pages = Math.max(1, Math.ceil(dir.total / per));
@@ -217,28 +233,27 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
         ) : (
           <>
             <div className={cn("hidden gap-x-3 border-b border-line bg-surface-2/60 px-5 py-2 text-[11.5px] font-medium tracking-wide text-ink-3 lg:grid", COLS)}>
-              <span className="flex items-center gap-2"><SelectAllPage />Creator</span><span>Product</span><span>SKU Sampled</span>{head("Orders", "orders_asc", "orders")}{head("Videos", "videos_all_asc", "videos_all")}{head("GMV", "linegmv_asc", "linegmv")}{head("Total GMV", "gmv_asc", "gmv")}<span>Status</span><span>Action</span>
+              <span className="flex items-center gap-2"><SelectAllPage />Creator</span><span>Product</span><span>Samples (By Date)</span>{head("Orders", "orders_asc", "orders")}{head("Videos", "videos_all_asc", "videos_all")}{head("GMV", "linegmv_asc", "linegmv")}{head("Total GMV", "gmv_asc", "gmv")}<span>Status</span><span>Action</span>
             </div>
             <ul className="divide-y divide-line">
               {dir.rows.map((r) => (
                 <li key={r.username} data-testid={`dir-${r.username}`} className="px-5 py-3.5 transition-colors hover:bg-surface-2/40">
                   <div className={cn("hidden gap-x-3 gap-y-3 lg:grid", COLS)}>
-                    <div style={{ gridColumn: 1, gridRow: `1 / span ${r.lines.length}` }}><CreatorBlock r={r} staff={staff} canAct={canAct} dataEnd={dir.dataEnd} /></div>
-                    {r.lines.map((l, i) => (
-                      <Fragment key={l.pid ?? `n${i}`}>
-                        <div data-testid="dir-line" className={cn("col-start-2 col-end-7 grid grid-cols-subgrid items-start gap-x-3", i > 0 && "border-t border-dashed border-line pt-3")} style={{ gridRow: i + 1 }}>
-                          <div className="min-w-0">
-                            <p className={cn("text-[13.5px] leading-snug", l.noSample ? "text-ink-3" : "font-medium text-ink")} title={l.name}>{l.name}</p>
-                          </div>
-                          <div className="min-w-0"><SkuSampled l={l} /></div>
-                          <Orders l={l} /><Videos l={l} /><Gmv l={l} />
+                    <div style={{ gridColumn: 1, gridRow: `1 / span ${Math.max(1, r.lines.length + (r.linked?.length ?? 0))}` }}><CreatorBlock r={r} staff={staff} canAct={canAct} dataEnd={dir.dataEnd} /></div>
+                    {[...r.lines, ...(r.linked ?? [])].map((l, i) => (
+                      <Fragment key={`${l.pid ?? "n"}${l.linkedOnly ? "-linked" : ""}${i}`}>
+                        <div data-testid={l.linkedOnly ? "dir-linked" : "dir-line"} data-product={l.pid ?? ""} className={cn("col-start-2 col-end-7 grid grid-cols-subgrid items-start gap-x-3", i > 0 && "border-t border-dashed border-line pt-3")} style={{ gridRow: i + 1 }}>
+                          <div className="min-w-0"><ProductName l={l} q={dateQ} /></div>
+                          <div className="min-w-0"><SkuSampled l={l} ranged={!!opts.range} /></div>
+                          <Orders l={l} /><Videos l={l} to={videosLink(r.username, l)} /><Gmv l={l} />
                         </div>
                         <div className={cn("col-start-8 col-end-10 grid grid-cols-subgrid items-start gap-x-3", i > 0 && "border-t border-dashed border-line pt-3")} style={{ gridRow: i + 1 }}>
-                          <StatusCell l={l} /><LineAction username={r.username} line={l} all={statsAll(r)} period={periodLabel} />
+                          {l.linkedOnly ? <p className="col-span-2 text-[12px] leading-snug text-ink-3" data-testid="linked-note">Linked by a video or a sale in these dates. No sample and no recent sale, so no action.</p>
+                            : <><StatusCell l={l} /><LineAction username={r.username} line={l} all={statsAll(r)} period={periodLabel} /></>}
                         </div>
                       </Fragment>
                     ))}
-                    <div className="tnum min-w-0" style={{ gridColumn: 7, gridRow: `1 / span ${r.lines.length}` }}>
+                    <div className="tnum min-w-0" style={{ gridColumn: 7, gridRow: `1 / span ${Math.max(1, r.lines.length + (r.linked?.length ?? 0))}` }}>
                       <p className="text-[15px] font-semibold whitespace-nowrap text-ink">{rmShort(r.gmvAll)}</p>
                       <div className="mt-1 w-24" title="Weekly sales, last 8 weeks"><Sparkline values={r.extra!.weeks} tone={r.extra!.gmv28 >= r.extra!.prev28 ? "good" : "critical"} label="Weekly sales, last 8 weeks" /></div>
                     </div>
@@ -248,17 +263,17 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
                       <CreatorBlock r={r} staff={staff} canAct={canAct} dataEnd={dir.dataEnd} />
                       <p className="tnum shrink-0 text-right text-[13px] text-ink-3">Total GMV<b className="block text-[16px] text-ink">{rmShort(r.gmvAll)}</b></p>
                     </div>
-                    {r.lines.map((l, i) => (
-                      <div key={l.pid ?? `m${i}`} data-testid="dir-line-m" className="rounded-xl bg-surface-2 p-3.5">
-                        <p className={cn("text-[14.5px]", l.noSample ? "text-ink-3" : "font-medium text-ink")}>{l.name}</p>
-                        {(l.sampleSkus?.length ?? 0) > 0 && <div className="mt-1"><p className="text-[12px] text-ink-3">SKU Sampled</p><SkuSampled l={l} /></div>}
+                    {[...r.lines, ...(r.linked ?? [])].map((l, i) => (
+                      <div key={`${l.pid ?? `m${i}`}${l.linkedOnly ? "-linked" : ""}`} data-testid="dir-line-m" className="rounded-xl bg-surface-2 p-3.5">
+                        <ProductName l={l} q={dateQ} />
+                        {((l.samplesIn?.length ?? 0) + (l.samplesOut?.length ?? 0)) > 0 && <div className="mt-1"><p className="text-[12px] text-ink-3">Samples</p><SkuSampled l={l} ranged={!!opts.range} /></div>}
                         <div className="mt-2.5 grid grid-cols-3 gap-2 text-[13px]">
                           <div><p className="text-ink-3">Orders</p><Orders l={l} /></div>
-                          <div><p className="text-ink-3">Videos</p><Videos l={l} /></div>
+                          <div><p className="text-ink-3">Videos</p><Videos l={l} to={videosLink(r.username, l)} /></div>
                           <div><p className="text-ink-3">GMV</p><Gmv l={l} /></div>
                         </div>
                         <div className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3">
-                          <StatusCell l={l} /><LineAction username={r.username} line={l} all={statsAll(r)} period={periodLabel} />
+                          {l.linkedOnly ? <p className="col-span-2 text-[12px] text-ink-3">Linked by a video or a sale in these dates. No sample and no recent sale, so no action.</p> : <><StatusCell l={l} /><LineAction username={r.username} line={l} all={statsAll(r)} period={periodLabel} /></>}
                         </div>
                       </div>
                     ))}

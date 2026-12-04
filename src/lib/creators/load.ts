@@ -9,7 +9,7 @@ import { refreshProductKeys } from "@/lib/products/classify";
 import { addDaysISO, daysBetweenISO, dayKL, fmtDayLabel, todayKL } from "@/lib/time";
 import { getWorkflowStates } from "@/lib/creators/workflow/events";
 import { getCommitments } from "@/lib/creators/workflow/commitments";
-import type { DirLine, DirRow } from "@/lib/creators/workflow/directory";
+import type { DirLine, DirRow, SampleRec } from "@/lib/creators/workflow/directory";
 import { creatorScore } from "./score";
 import { kd, PK_LISTING, TL } from "./sql";
 import { hasOrderSql, SAMPLE_OVERDUE_SQL, SAMPLE_SHIPPED_SQL } from "./sample-status";
@@ -140,9 +140,10 @@ async function computeCreatorRows(opts: { range?: { start: string; end: string }
 
     // Samples per creator × product (one of the 13). A sample counts as "posted" when the creator posted a video that links that product,
     // or sold that product, after it was sent – this also works for old samples, because orders reach back further than the video list.
-    memo("samples", () => rows<{ creator: string; pid: string; given: { sku: string; on: string; d: boolean }[] | null; sent: number; waiting: number; not_posted: number; posted: number }>(sql`
+    memo("samples", () => rows<{ creator: string; pid: string; given: { sku: string; on: string; d: boolean }[] | null; all_given: { sku: string | null; on: string; d: boolean }[] | null; sent: number; waiting: number; not_posted: number; posted: number }>(sql`
       select x.creator, x.pk as pid,
         jsonb_agg(jsonb_build_object('sku', x.sku_code, 'on', x.given_on, 'd', x.delivered) order by x.given_on) filter (where x.sku_code is not null) as given,
+        jsonb_agg(jsonb_build_object('sku', x.sku_code, 'on', x.given_on, 'd', x.delivered) order by x.given_on) as all_given,
         count(*)::int as sent,
         (count(*) filter (where x.res = 'waiting'))::int as waiting,
         (count(*) filter (where x.res = 'not_posted'))::int as not_posted,
@@ -223,6 +224,9 @@ async function computeCreatorRows(opts: { range?: { start: string; end: string }
   const vcBy = new Map(vidsC.map((x) => [x.creator, x]));
   const vpBy = new Map(vidsP.map((x) => [`${x.creator}|${x.pid}`, x]));
   const vuBy = new Map(vidsU.map((x) => [`${x.creator}|${x.pid}`, x]));
+  const vpPids = new Map<string, string[]>(), vuPids = new Map<string, string[]>();
+  for (const x of vidsP) if (x.n > 0) (vpPids.get(x.creator) ?? vpPids.set(x.creator, []).get(x.creator)!).push(x.pid);
+  for (const x of vidsU) if (x.sold_only > 0) (vuPids.get(x.creator) ?? vuPids.set(x.creator, []).get(x.creator)!).push(x.pid);
   const lvBy = new Map(livesC.map((x) => [x.creator, x]));
   const smBy = new Map<string, typeof samples>();
   for (const x of samples) (smBy.get(x.creator) ?? smBy.set(x.creator, []).get(x.creator)!).push(x);
@@ -281,7 +285,11 @@ async function computeCreatorRows(opts: { range?: { start: string; end: string }
       const sampleSkus: NonNullable<DirLine["sampleSkus"]> = [];
       for (const g of sample?.given ?? []) { const e = sampleSkus.find((x) => x.sku === g.sku) ?? (sampleSkus.push({ sku: g.sku, times: [] }), sampleSkus[sampleSkus.length - 1]); e.times.push({ on: g.on, delivered: g.d }); }
       const skus = sampleSkus.map((x) => x.sku);
+      // Every sample of this product by day, split into the chosen dates and outside them (all dates when none are chosen).
+      const recs: SampleRec[] = (sample?.all_given ?? []).map((g) => ({ on: g.on, sku: g.sku, delivered: g.d }));
+      const inDates = (on: string) => !opts.range || (on >= opts.range.start && on <= opts.range.end);
       lines.push({
+        samplesIn: recs.filter((x) => inDates(x.on)), samplesOut: recs.filter((x) => !inDates(x.on)), videosPosted: vp?.n ?? 0, videosOtherSold: vu?.sold_only ?? 0,
         pid, name: productName(pid), skus, noSample: false, sampled: !!sample,
         ordersVideo: sale?.ov ?? 0, ordersLive: sale?.ol ?? 0, orders: sale?.ot ?? 0, gmvVideo: sale?.gv ?? 0, gmvLive: sale?.gl ?? 0, gmv: sale?.gmv ?? 0, gmv28: sale?.gmv28 ?? 0, prev28: sale?.prev28 ?? 0,
         videos: Math.max(vu?.n ?? 0, vp?.n ?? 0), videosSoldOnly: vu?.sold_only ?? 0, sampleSkus, videos28: vp?.n28 ?? 0, lastVideoOn: vp?.last ?? null, lastVideoLabel: vp?.last ? fmtDayLabel(vp.last) : null,
@@ -291,6 +299,21 @@ async function computeCreatorRows(opts: { range?: { start: string; end: string }
     }
     // The owner's product order, everywhere.
     lines.sort((a, b) => productRank(a.pid) - productRank(b.pid) || b.gmv - a.gmv);
+    // Products linked only by a tagged video or a sale in the chosen dates (nothing sampled, nothing sold in the last 90 days): shown for context.
+    const linked: DirLine[] = [];
+    const linkPids = new Set<string>([...(vpPids.get(username) ?? []), ...(vuPids.get(username) ?? []), ...sales.filter((x) => x.gmv > 0 || x.ot > 0).map((x) => x.pid)]);
+    for (const pid of linkPids) {
+      if (pid === "excluded" || lines.some((l) => l.pid === pid)) continue;
+      const sale = sales.find((x) => x.pid === pid), vp = vpBy.get(`${username}|${pid}`), vu = vuBy.get(`${username}|${pid}`);
+      if (!((vp?.n ?? 0) > 0 || (vu?.sold_only ?? 0) > 0 || (sale?.gmv ?? 0) > 0 || (sale?.ot ?? 0) > 0)) continue;
+      linked.push({
+        pid, name: productName(pid), skus: [], noSample: false, sampled: false, linkedOnly: true, samplesIn: [], samplesOut: [], videosPosted: vp?.n ?? 0, videosOtherSold: vu?.sold_only ?? 0,
+        ordersVideo: sale?.ov ?? 0, ordersLive: sale?.ol ?? 0, orders: sale?.ot ?? 0, gmvVideo: sale?.gv ?? 0, gmvLive: sale?.gl ?? 0, gmv: sale?.gmv ?? 0, gmv28: sale?.gmv28 ?? 0, prev28: sale?.prev28 ?? 0,
+        videos: Math.max(vu?.n ?? 0, vp?.n ?? 0), videosSoldOnly: vu?.sold_only ?? 0, sampleSkus: [], videos28: vp?.n28 ?? 0, lastVideoOn: vp?.last ?? null, lastVideoLabel: vp?.last ? fmtDayLabel(vp.last) : null,
+        lastVideoDaysAgo: vp?.last && ref ? Math.max(0, daysBetweenISO(vp.last, ref)) : null, undatedVideos: 0, status: "Steady", action: "Keep", reason: "", doneOn: null,
+      });
+    }
+    linked.sort((a, b) => productRank(a.pid!) - productRank(b.pid!) || b.gmv - a.gmv);
     if (!lines.length) {
       const input: StatusInput = {
         paused, gmv28: cs?.gmv28 ?? 0, prev28: cs?.prev28 ?? 0, gmvAll: cs?.gmv_all ?? 0, videos28: vc?.n28 ?? 0, winnerGmv: globalWinner,
@@ -298,7 +321,7 @@ async function computeCreatorRows(opts: { range?: { start: string; end: string }
       };
       const s = creatorStatus(input);
       lines.push({
-        pid: null, name: "No product yet", skus: [], noSample: true, sampled: false, ordersVideo: cs?.ov ?? 0, ordersLive: cs?.ol ?? 0, orders: 0,
+        pid: null, name: linked.length ? "No sample or recent sale" : "No product yet", skus: [], noSample: true, sampled: false, ordersVideo: cs?.ov ?? 0, ordersLive: cs?.ol ?? 0, orders: 0,
         gmvVideo: 0, gmvLive: 0, gmv: 0, gmv28: cs?.gmv28 ?? 0, prev28: cs?.prev28 ?? 0, videos: 0, videos28: vc?.n28 ?? 0, lastVideoOn: null, lastVideoLabel: null, lastVideoDaysAgo: null, undatedVideos: 0,
         status: s.status, action: s.action, reason: explainStatus(input, s.status), doneOn: doneBy.get(`${username}||${s.action}`) ?? null,
       });
@@ -312,7 +335,7 @@ async function computeCreatorRows(opts: { range?: { start: string; end: string }
     const sc = creatorScore({ salesRank: cs && cs.gmv28 > 0 ? rank(cs.gmv28) : null, gmv28: cs?.gmv28 ?? 0, gmvAll: cs?.gmv_all ?? 0, posted, notPosted, fulfilmentPct: rq?.fulfil ?? null, posts28: (vc?.n28 ?? 0) + (lv?.n28 ?? 0), weeks, followers: rq?.followers ?? null });
     const own = ownBy.get(username);
     all.push({
-      username, type, phone: info?.phone ?? null, lines, allLines: lines, gmvAll: cs?.gmv_all ?? 0, overdue, paused,
+      username, type, phone: info?.phone ?? null, lines, linked, allLines: lines, gmvAll: cs?.gmv_all ?? 0, overdue, paused,
       lastContactedOn: st?.lastContactedAt ? dayKL(st.lastContactedAt) : null,
       extra: {
         nickname: rq?.nickname ?? null, followers: rq?.followers ?? null, creatorGmv: rq?.gmv ?? null, fulfilmentPct: rq?.fulfil ?? null,

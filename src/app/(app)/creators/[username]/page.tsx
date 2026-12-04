@@ -125,17 +125,17 @@ export default async function CreatorProfilePage({ params }: PageProps<"/creator
       <Section title="Products" hint="Each product has its own status and action">
         <div className="-mx-2 overflow-x-auto">
           <table className="w-full min-w-[820px]">
-            <thead><tr className="border-b border-line"><Th>Product</Th><Th>SKU Sampled</Th><Th right>Orders</Th><Th right>Videos</Th><Th right>GMV</Th><Th>Status</Th><Th>Action</Th></tr></thead>
+            <thead><tr className="border-b border-line"><Th>Product</Th><Th>Samples</Th><Th right>Orders</Th><Th right>Videos</Th><Th right>GMV</Th><Th>Status</Th><Th>Action</Th></tr></thead>
             <tbody className="divide-y divide-line">
-              {row.lines.map((l, i) => (
-                <tr key={l.pid ?? i}>
-                  <Td><p className="font-medium">{l.name}</p></Td>
+              {[...row.lines, ...(row.linked ?? [])].map((l, i) => (
+                <tr key={`${l.pid ?? i}${l.linkedOnly ? "-linked" : ""}`} data-testid={l.linkedOnly ? "profile-linked" : "profile-line"}>
+                  <Td><p className="font-medium">{l.pid ? <Link href={`/affiliate/products/${encodeURIComponent(l.pid)}`} className="hover:text-brand hover:underline">{l.name}</Link> : l.name}</p>{l.linkedOnly && <p className="text-[12px] text-ink-3">Also linked: a video or a sale, no sample</p>}</Td>
                   <Td><SkuSampled l={l} /></Td>
                   <Td right>{l.orders || "–"}</Td>
-                  <Td right>{l.videos || "–"}{(l.videosSoldOnly ?? 0) > 0 && <span className="block text-[12px] text-ink-3" title="Found only because they produced sales; older videos that sold nothing may be missing">{(l.videosSoldOnly ?? 0) >= l.videos ? "from sales" : `+${l.videosSoldOnly} from sales`}</span>}</Td>
+                  <Td right>{(l.videosPosted ?? l.videos) || "–"}{(l.videosOtherSold ?? 0) > 0 && <span className="block text-[12px] text-ink-3" title="Older or untagged videos that sold this product">+{l.videosOtherSold} other sold</span>}</Td>
                   <Td right><span className="font-semibold">{l.gmv > 0 ? fmtRM(l.gmv) : "–"}</span>{l.gmv > 0 && <span className="block text-[12px] text-ink-3">V {Math.round(l.gmvVideo).toLocaleString("en-MY")} · L {Math.round(l.gmvLive).toLocaleString("en-MY")}</span>}</Td>
-                  <Td><Badge tone={TONE[l.status]}>{l.status}</Badge><p className="mt-1 max-w-[220px] text-[12px] text-ink-3">{l.reason}</p></Td>
-                  <Td><LineAction username={row.username} line={l} all={sampled} period="All time" /></Td>
+                  <Td>{l.linkedOnly ? <span className="text-ink-3">–</span> : <><Badge tone={TONE[l.status]}>{l.status}</Badge><p className="mt-1 max-w-[220px] text-[12px] text-ink-3">{l.reason}</p></>}</Td>
+                  <Td>{l.linkedOnly ? <span className="text-ink-3">–</span> : <LineAction username={row.username} line={l} all={sampled} period="All time" />}</Td>
                 </tr>
               ))}
             </tbody>

@@ -7,6 +7,9 @@ import { productRank } from "@/lib/products/catalog";
 import type { Tier } from "@/lib/creators/score";
 import { daysInStage, stageOf, STAGES, type StageKey } from "@/lib/affiliate/stages";
 
+/** One sample as the sync holds it: the day it was given (delivered, else shipped) and the SKU sent. */
+export type SampleRec = { on: string; sku: string | null; delivered: boolean };
+
 /** One sampled product of a creator: its own sales, videos, status and action. */
 export type DirLine = {
   pid: string | null;
@@ -20,6 +23,15 @@ export type DirLine = {
   samplesOpen?: number;
   /** Synced data only: videos counted only because they produced sales (older than TikTok's video list, or missing from it). Included in `videos`. */
   videosSoldOnly?: number;
+  /** Samples of THIS product given inside the chosen dates, and outside them (earlier or later). Kept apart; a sample of another product is never here. */
+  samplesIn?: SampleRec[];
+  samplesOut?: SampleRec[];
+  /** Videos tagged with this product and posted in the chosen dates (the same count as the product screen's Videos Posted). */
+  videosPosted?: number;
+  /** Videos that sold this product in the chosen dates without being tagged and posted in them: older videos, or not tagged. */
+  videosOtherSold?: number;
+  /** Linked to the creator only by a video or a sale in the dates (no sample, no recent sale): shown for context, never part of status or action. */
+  linkedOnly?: boolean;
   /** Synced data only: every SKU that was sent to her as a sample for this product, with the date(s) it was given. Same SKU twice = two entries in `times`. */
   sampleSkus?: { sku: string; times: { on: string; delivered: boolean }[] }[];
   ordersVideo: number;
@@ -80,6 +92,8 @@ export type DirRow = {
   type: "Video" | "LIVE" | "Video + LIVE" | null;
   phone: string | null;
   lines: DirLine[];
+  /** Products linked only by a video or a sale in the chosen dates (no sample, no recent sale). Shown under the lines; never part of status, action or counts. */
+  linked?: DirLine[];
   /** Every sampled product, even when filters hide some lines (used for the all-products message). */
   allLines: DirLine[];
   gmvAll: number;
@@ -153,8 +167,13 @@ export async function getAffiliateDirectory(opts: DirOpts): Promise<Directory> {
     (!opts.contact ||
       (opts.contact === "contacted" ? !!a.lastContactedOn : opts.contact === "never" ? !a.lastContactedOn : opts.contact === "recent" ? !!a.lastContactedOn && a.lastContactedOn >= weekAgo : a.overdue));
   const creatorOkStage = (a: DirRow) => creatorOk(a) && (!opts.stage || stageOf(a) === opts.stage);
+  // A product filter lists the creators linked to that product IN THE CHOSEN DATES, the same rule as the product screen: a sample given in them,
+  // a video tagged with it and posted in them, or a sale of it in them. (With no dates chosen, "in the dates" is all time.)
+  const linkedIn = (l: DirLine) => (l.samplesIn?.length ?? 0) > 0 || (l.videosPosted ?? 0) > 0 || (l.videosOtherSold ?? 0) > 0 || l.orders > 0;
+  const cands = (a: DirRow) => (opts.product ? [...a.lines, ...(a.linked ?? [])] : a.lines);
   const lineOk = (l: DirLine, skip?: "status" | "action") =>
-    (!opts.product || l.pid === opts.product) &&
+    (!opts.product || (l.pid === opts.product && linkedIn(l))) &&
+    (!l.linkedOnly || (!opts.status && !opts.action && !opts.sent)) &&
     (!opts.sent || sentIn(l, opts.sent)) &&
     (skip === "status" || !opts.status || l.status === opts.status) &&
     (skip === "action" || !opts.action || (opts.action === "todo" ? NEEDS_ACTION.includes(l.action) : l.action === opts.action));
@@ -167,7 +186,7 @@ export async function getAffiliateDirectory(opts: DirOpts): Promise<Directory> {
   const stageCounts = Object.fromEntries(STAGES.map((x) => [x.key, 0])) as Record<StageKey, number>;
   for (const a of all) {
     if (!creatorOk(a)) continue;
-    if (a.lines.some((l) => lineOk(l))) stageCounts[stageOf(a)]++;
+    if (cands(a).some((l) => lineOk(l))) stageCounts[stageOf(a)]++;
     if (opts.stage && stageOf(a) !== opts.stage) continue;
     for (const l of a.lines) {
       if (lineOk(l, "action")) {
@@ -180,7 +199,7 @@ export async function getAffiliateDirectory(opts: DirOpts): Promise<Directory> {
 
   // Products to filter by, in the owner's product order (older upload data falls back to most creators first).
   const pm = new Map<string, { pid: string; name: string; creators: number }>();
-  for (const a of all) for (const l of a.lines) if (l.pid) {
+  for (const a of all) for (const l of [...a.lines, ...(a.linked ?? [])]) if (l.pid && linkedIn(l)) {
     const e = pm.get(l.pid) ?? { pid: l.pid, name: l.name, creators: 0 };
     e.creators++;
     pm.set(l.pid, e);
@@ -191,15 +210,16 @@ export async function getAffiliateDirectory(opts: DirOpts): Promise<Directory> {
   const filtered: DirRow[] = [];
   for (const a of all) {
     if (!creatorOkStage(a)) continue;
-    const ls = a.lines.filter((l) => lineOk(l));
-    if (ls.length) filtered.push({ ...a, lines: ls, allLines: a.lines });
+    const ls = cands(a).filter((l) => lineOk(l));
+    if (ls.length) filtered.push({ ...a, lines: ls.filter((l) => !l.linkedOnly), linked: opts.product ? ls.filter((l) => l.linkedOnly) : opts.status || opts.action || opts.sent ? [] : a.linked, allLines: a.lines });
   }
   const lately = (a: DirRow) => a.lines.reduce((m, l) => Math.max(m, l.videos28), 0);
   const lastVid = (a: DirRow) => a.lines.reduce((m, l) => (l.lastVideoOn && l.lastVideoOn > m ? l.lastVideoOn : m), "");
-  const topOrders = (a: DirRow) => a.lines.reduce((m, l) => Math.max(m, l.orders), 0);
-  const topVideos = (a: DirRow) => a.lines.reduce((m, l) => Math.max(m, l.videos), 0);
-  const topLine = (a: DirRow) => a.lines.reduce((m, l) => Math.max(m, l.gmv), 0);
-  const best = (a: DirRow) => Math.min(...a.lines.map((l) => ATTN[l.action]));
+  const every = (a: DirRow) => [...a.lines, ...(a.linked ?? [])];
+  const topOrders = (a: DirRow) => every(a).reduce((m, l) => Math.max(m, l.orders), 0);
+  const topVideos = (a: DirRow) => every(a).reduce((m, l) => Math.max(m, l.videosPosted ?? l.videos), 0);
+  const topLine = (a: DirRow) => every(a).reduce((m, l) => Math.max(m, l.gmv), 0);
+  const best = (a: DirRow) => (a.lines.length ? Math.min(...a.lines.map((l) => ATTN[l.action])) : 99);
   filtered.sort((a, b) => {
     switch (opts.sort) {
       case "gmv_asc": return a.gmvAll - b.gmvAll || a.username.localeCompare(b.username);
@@ -257,7 +277,7 @@ export async function getAffiliateDirectory(opts: DirOpts): Promise<Directory> {
   return {
     rows: filtered.slice((page - 1) * size, page * size),
     total: filtered.length,
-    totalLines: filtered.reduce((n, a) => n + a.lines.length, 0),
+    totalLines: filtered.reduce((n, a) => n + a.lines.length + (opts.product ? (a.linked?.length ?? 0) : 0), 0),
     actionCounts,
     statusCounts,
     stageCounts,

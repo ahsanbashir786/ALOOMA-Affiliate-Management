@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ExternalLink, LayoutGrid, Rocket, Rows3, Video } from "lucide-react";
+import { redirect } from "next/navigation";
+import { CalendarDays, ExternalLink, LayoutGrid, Rocket, Rows3, Video } from "lucide-react";
+import { ClipboardList, Clapperboard, Radio } from "lucide-react";
 import { gate } from "@/lib/gate";
 import { hasSyncedData } from "@/lib/creators/load";
 import { loadContent, type VideoRow } from "@/lib/affiliate/content-load";
 import { CLASSES } from "@/lib/affiliate/content";
-import { fmtDayLabel } from "@/lib/time";
 import { href, one, type SP } from "@/lib/url";
 import { ChangePill, StatTile } from "@/components/ui/stat-tile";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -16,6 +17,18 @@ import { ChipCount, chipClass, rowActionClass } from "@/components/ui/crm";
 import { Status } from "@/components/ui/status";
 import { TabLinks } from "@/components/ui/tab-links";
 import { Avatar } from "@/components/creators/avatar";
+import { UrlSearch } from "@/components/ui/url-search";
+import { ProductPick } from "@/components/ui/product-pick";
+import { Pagination } from "@/components/ui/pagination";
+import { PeriodPicker } from "@/components/products/period-picker";
+import { creatorFilter, type CreatorFilter } from "@/lib/affiliate/filters";
+import { loadVideosInDates } from "@/lib/affiliate/content-dates";
+import { resolvePeriod } from "@/lib/products/analysis";
+import { parseRange } from "@/lib/creators/params";
+import { isProductKey, PRODUCTS, productName, UNMAPPED } from "@/lib/products/catalog";
+import { pageOf, sizeFrom } from "@/lib/paging";
+import { fmtDayLabel, fmtFullDay, todayKL } from "@/lib/time";
+import { LIFETIME_FROM } from "@/lib/range";
 import { OpenPanelButton, OpenProductButton, OpenVideoButton } from "@/components/creators/open-panel-button";
 import { cn, fmtCompact, fmtRM } from "@/lib/utils";
 
@@ -43,6 +56,91 @@ function Act({ v, tab }: { v: VideoRow; tab: Tab }) {
   return v.creator ? <OpenPanelButton username={v.creator} label="Ask For A Fresh Video" className={rowActionClass()} /> : null;
 }
 
+const DGRID = "lg:grid-cols-[minmax(230px,1.5fr)_minmax(120px,0.8fr)_minmax(130px,1fr)_96px_72px_92px_minmax(120px,0.8fr)]";
+
+/** Every video and LIVE of the chosen product and creator in the chosen dates (the same figures as the product screen), ranked by orders after the filters. */
+async function DatedView({ raw, prod, cf }: { raw: Record<string, string | undefined>; prod: string; cf: CreatorFilter }) {
+  const { period } = await resolvePeriod(parseRange(raw));
+  const d = await loadVideosInDates({ start: period.start, end: period.end }, { pk: prod || undefined, creator: cf });
+  const lifetime = period.start <= LIFETIME_FROM;
+  const cr = cf?.q ?? "";
+  const dateQ = { from: raw.from || undefined, to: raw.to || undefined };
+  const keep = { tab: "dates", product: prod || undefined, creator: cr || undefined, ...dateQ };
+  const size = sizeFrom(raw as never, 50);
+  const pg = pageOf(d.rows, Math.max(1, Number(raw.page) || 1), size);
+  const link = (pk: string) => href(`/affiliate/products/${encodeURIComponent(pk)}`, { from: period.start, to: period.end });
+  const rangeText = lifetime ? "Lifetime" : `${fmtDayLabel(period.start)} – ${fmtFullDay(period.end)}`;
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Content" subtitle={<span className="tnum" data-testid="cd-dates">{rangeText}</span>}
+        description="Every video and LIVE session of the chosen product and creator in the chosen dates. A video is listed when it was tagged with the product and posted in these dates (even with no orders), or when it sold in these dates (even if it was posted earlier: it is marked Older Video and is not counted as a new post). Orders and sales are those of the chosen product, from the same order lines as the Products screen."
+        actions={<PeriodPicker from={raw.from ?? ""} to={raw.to ?? ""} today={todayKL()} />} />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6" data-testid="date-kpis">
+        <StatTile icon={Clapperboard} label="Videos And LIVE" value={d.totals.videos.toLocaleString("en-MY")} note="listed below" testId="cd-videos" />
+        <StatTile icon={CalendarDays} label="New Posts" value={d.totals.newPosts.toLocaleString("en-MY")} note="tagged and posted in the dates" testId="cd-newposts" />
+        <StatTile icon={ClipboardList} tone="warn" label="With 0 Orders" value={d.totals.zeroOrders.toLocaleString("en-MY")} note="no orders in the dates" testId="cd-zero" />
+        <StatTile icon={Video} label="Older Videos Sold" value={d.totals.older.toLocaleString("en-MY")} note="posted before, sold in the dates" testId="cd-older" />
+        <StatTile icon={Wallet} tone="good" label="Orders" value={d.totals.orders.toLocaleString("en-MY")} note="linked to a video or LIVE" testId="cd-orders" />
+        <StatTile icon={Wallet} tone="good" label="Sales" value={fmtRM(d.totals.sales)} note="of those orders" testId="cd-sales" />
+      </div>
+
+      <Card className="overflow-hidden" data-testid="date-videos">
+        <div className="space-y-3 border-b border-line px-5 py-3">
+          <nav aria-label="Video lists" className="flex flex-wrap items-center gap-1.5" data-testid="content-tabs">
+            <span className={chipClass(true)} aria-current="page" data-testid="tab-dates"><CalendarDays className="size-3.5" aria-hidden />In These Dates<ChipCount n={d.totals.videos} /></span>
+            {TABS.map((t) => (
+              <Link key={t.key} href={href("/affiliate/content", { tab: t.key === "heating" ? undefined : t.key, product: prod || undefined, creator: cr || undefined })} scroll={false} title={t.help} className={chipClass(false)}>
+                {(() => { const I = VIDEO_ICON[t.key]; return I ? <I className="size-3.5" aria-hidden /> : null; })()}{t.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="flex flex-wrap items-center gap-2" data-testid="content-filters">
+            <ProductPick options={PRODUCTS.map((x) => [x.key, x.name] as const)} value={prod} param="product" label="Product" allLabel="All Products" />
+            <UrlSearch placeholder="Find a creator" param="creator" testId="content-creator" />
+            {(prod || cr) && <Link href={href("/affiliate/content", { tab: "dates", ...dateQ })} className="text-[12.5px] font-semibold text-brand hover:underline">Clear Filters</Link>}
+            <span className="ml-auto text-[12.5px] text-ink-3" data-testid="cd-showing">{prod ? productName(prod) : "All products"}{cr ? ` · @${cr}` : ""}</span>
+          </div>
+        </div>
+        {d.rows.length === 0 ? <EmptyState icon={<Video className="size-5" />} title="No videos here in these dates" description="Choose other dates, or clear the product or creator." /> : (
+          <>
+            <div className={cn("hidden gap-x-4 border-b border-line bg-surface-2/60 px-5 py-2 text-[11.5px] font-medium tracking-wide text-ink-3 lg:grid", DGRID)} aria-hidden>
+              <span>Video</span><span>Creator</span><span>Product</span><span>Posted</span><span>Orders</span><span>Sales</span><span />
+            </div>
+            <ul data-testid="date-rows">
+              {pg.rows.map((v) => (
+                <li key={`${v.kind}:${v.id}`} className={cn("grid grid-cols-2 items-center gap-x-4 gap-y-1 border-b border-line px-5 py-2.5 text-[13px] transition-colors last:border-b-0 hover:bg-surface-2/40", DGRID)} data-testid="date-row" data-video={v.id} data-kind={v.kind} data-orders={v.orders} data-sales={v.sales.toFixed(2)}>
+                  <div className="col-span-2 min-w-0 lg:col-span-1">
+                    <p className="flex min-w-0 items-center gap-1.5">
+                      {v.kind === "live" ? <Radio className="size-3.5 shrink-0 text-ink-3" /> : <Clapperboard className="size-3.5 shrink-0 text-ink-3" />}
+                      <span className="truncate font-mono text-[12px] text-ink-2" title={v.id}>{v.id}</span>
+                      {v.url && <a href={v.url} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-0.5 text-[12px] font-medium text-brand hover:underline" aria-label={`Open video ${v.id} on TikTok`}>TikTok<ExternalLink className="size-3" /></a>}
+                    </p>
+                    {v.title && <p className="mt-0.5 line-clamp-1 text-[12px] text-ink-3">{v.title}</p>}
+                  </div>
+                  <div className="min-w-0">{v.creator ? <Link href={href("/creators", { q: v.creator, product: prod || undefined, from: period.start, to: period.end })} className="flex items-center gap-1.5 font-medium text-ink hover:text-brand" data-testid="date-creator"><Avatar name={v.creator} size={20} /><span className="truncate">@{v.creator}</span></Link> : "–"}</div>
+                  <div className="min-w-0 text-[12.5px] text-ink-2" data-testid="date-product">{v.products.filter((x) => x !== "excluded").slice(0, 2).map((x, i) => <span key={x}>{i > 0 && ", "}<Link href={link(x)} className="hover:text-brand hover:underline">{productName(x)}</Link></span>)}{v.products.length > 2 && <span className="text-ink-3"> +{v.products.length - 2}</span>}</div>
+                  <div className="tnum text-ink-2">{v.kind === "live" ? "LIVE" : v.posted ? fmtDayLabel(v.posted) : v.firstSale ? <span className="text-ink-3" title="Not in TikTok's video list: the first sale day is shown instead">sold {fmtDayLabel(v.firstSale)}</span> : "–"}</div>
+                  <div className="tnum font-medium text-ink"><span className="mr-1 text-ink-3 lg:hidden">Orders</span>{v.orders.toLocaleString("en-MY")}</div>
+                  <div className="tnum font-semibold text-ink">{fmtRM(v.sales)}</div>
+                  <div className="col-span-2 flex flex-wrap gap-1 lg:col-span-1">
+                    {v.newPost && <Status tone="good" title="Tagged with the product and posted in these dates">New Post</Status>}
+                    {v.older && <Status tone="brand" title="Posted before these dates, still selling in them. Not a new post.">Older Video</Status>}
+                    {v.newPost && v.orders === 0 && <Status tone="neutral">0 Orders</Status>}
+                    {v.kind === "video" && !v.listed && <Status tone="warn" title="Orders name this video, but it is not in the video list TikTok gives us, so its posting day and tags are unknown">Not In Video List</Status>}
+                    {v.kind === "video" && v.listed && !v.newPost && !v.older && !v.tagged && <Status tone="neutral" title="Sold the product in these dates, but TikTok's list does not show the product on it">Not Tagged</Status>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="border-t border-line"><Pagination page={pg.page} pages={pg.pages} total={d.rows.length} pageSize={pg.pageSize} size={size} hrefFor={(n) => href("/affiliate/content", { ...keep, page: n > 1 ? n : undefined, size: size === 50 ? undefined : size })} sizeHrefFor={(z) => href("/affiliate/content", { ...keep, size: z === 50 ? undefined : z })} /></div>
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 export default async function ContentPage({ searchParams }: { searchParams: Promise<SP> }) {
   const { denied } = await gate("creators", "Content");
   if (denied) return denied;
@@ -54,15 +152,25 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
       </div>
     );
   }
-  const c = await loadContent();
-  if (!c) return null;
   const sp = await searchParams;
-  const tab = (TABS.find((t) => t.key === one(sp.tab))?.key ?? "heating") as Tab;
-  const prod = one(sp.product) ?? "";
-  const cr = one(sp.creator) ?? "";
-  const list = c.lists[tab].filter((v) => (!prod || v.pk === prod) && (!cr || v.creator === cr));
+  const raw = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, one(v)]));
+  const prodRaw = raw.product ?? "";
+  const prod = isProductKey(prodRaw) || prodRaw === UNMAPPED ? prodRaw : "";
+  const cf = await creatorFilter(raw.creator);
+  const cr = cf?.q ?? "";
+  // Arriving from Products or Creators (a product, a creator or dates in the address) opens the videos of those dates; the other lists keep their own 14-day windows.
+  const tab = (TABS.find((t) => t.key === raw.tab)?.key ?? "heating") as Tab;
+  const dated = raw.tab === "dates" || (!raw.tab && !!(prodRaw || cr || raw.from || raw.to));
+  // Make the dates view sticky: later changes of product or creator keep it.
+  if (dated && !raw.tab) redirect(href("/affiliate/content", { ...raw, tab: "dates" }));
+  if (dated) return <DatedView raw={raw} prod={prod} cf={cf} />;
+  // The product and creator filters are applied inside the queries, before the lists are ranked and cut to the top 60.
+  const c = await loadContent({ pk: prod || undefined, creator: cf });
+  if (!c) return null;
+  const list = c.lists[tab];
   const view = one(sp.view) === "grid" ? "grid" : "table";
   const keep = { tab: tab === "heating" ? undefined : tab, product: prod || undefined, creator: cr || undefined };
+  const dateLink = href("/affiliate/content", { tab: "dates", product: prod || undefined, creator: cr || undefined });
   const old30 = c.mix.filter((m) => m.key === "d60" || m.key === "d90" || m.key === "old").reduce((n, m) => n + m.share, 0);
 
   return (
@@ -92,6 +200,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
           <nav aria-label="Video lists" className="flex flex-wrap items-center gap-1.5" data-testid="content-tabs">
+            <Link href={dateLink} className={chipClass(false)} data-testid="tab-dates" title="Every video and LIVE of a product and creator in the dates you choose, with orders and sales"><CalendarDays className="size-3.5" aria-hidden />In These Dates</Link>
             {TABS.map((t) => (
               <Link key={t.key} href={href("/affiliate/content", { tab: t.key === "heating" ? undefined : t.key, product: prod || undefined, creator: cr || undefined, view: view === "grid" ? "grid" : undefined })} scroll={false} title={t.help} aria-current={t.key === tab ? "page" : undefined}
                 className={chipClass(t.key === tab)}>
@@ -104,7 +213,12 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
             { href: href("/affiliate/content", keep), label: "Table", icon: Rows3, active: view === "table", testId: "content-table" },
             { href: href("/affiliate/content", { ...keep, view: "grid" }), label: "Grid", icon: LayoutGrid, active: view === "grid", testId: "content-grid" },
           ]} />
-          <p className="basis-full text-[12.5px] text-ink-3 empty:hidden">{prod ? <>Showing one product. <Link href={href("/affiliate/content", { tab: tab === "heating" ? undefined : tab, creator: cr || undefined })} className="font-semibold text-brand hover:underline">Show all products</Link>. </> : null}{cr ? <>Showing @{cr} only. <Link href={href("/affiliate/content", { tab: tab === "heating" ? undefined : tab, product: prod || undefined })} className="font-semibold text-brand hover:underline">Show all creators</Link>. </> : null}</p>
+          <div className="flex basis-full flex-wrap items-center gap-2" data-testid="content-filters">
+            <ProductPick options={PRODUCTS.map((x) => [x.key, x.name] as const)} value={prod} param="product" label="Product" allLabel="All Products" />
+            <UrlSearch placeholder="Find a creator" param="creator" testId="content-creator" />
+            {(prod || cr) && <Link href={href("/affiliate/content", { tab: tab === "heating" ? undefined : tab })} className="text-[12.5px] font-semibold text-brand hover:underline">Clear Filters</Link>}
+            {(prod || cr) && <span className="text-[12.5px] text-ink-3">Showing {prod ? productName(prod) : "all products"}{cr ? ` · @${cr}` : ""}. The lists below are ranked after this filter.</span>}
+          </div>
         </div>
         {list.length === 0 ? <EmptyState icon={<Video className="size-5" />} title="No videos here right now" description="Try another list, or clear the product or creator." /> : view === "grid" ? (
           <ul className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" data-testid="content-cards">

@@ -10,6 +10,7 @@ import { addDaysISO, daysBetweenISO } from "@/lib/time";
 import { vault } from "@/lib/ads/vault";
 import { BOOST_GROUPS, GROUP, type GroupKey } from "@/lib/ads/groups";
 import { ageMix, classifyVideo, type VideoClass } from "./content";
+import { creatorSql, type CreatorFilter } from "./filters";
 
 export type VideoRow = {
   id: string; creator: string | null; title: string | null; pk: string | null; product: string; postedOn: string | null; ageDays: number | null;
@@ -32,13 +33,17 @@ export type Content = {
 const LIMIT = 60;
 const READY_MIN_28 = 50, READY_MIN_TOTAL = 300;
 
-export async function loadContent(): Promise<Content | null> {
+/** Product and creator filters: applied in the queries, so the lists, counts and the top-60 cut all see only the chosen product and creator. */
+export type ContentFilter = { pk?: string; creator?: CreatorFilter };
+
+export async function loadContent(f: ContentFilter = {}): Promise<Content | null> {
   const { ref } = await loadCreatorRows();
   if (!ref) return null;
-  return cached("aff-content", ref, () => compute(ref));
+  return cached("aff-content", `${ref}|${f.pk ?? ""}|${f.creator ? `${f.creator.exact ? "=" : "~"}${f.creator.q}` : ""}`, () => compute(ref, f));
 }
 
-async function compute(ref: string): Promise<Content> {
+async function compute(ref: string, filt: ContentFilter): Promise<Content> {
+  const only = sql`${filt.pk ? sql`tl.pk = ${filt.pk}` : sql`true`} and ${creatorSql("tl.creator", filt.creator ?? null)}`;
   await ensureAffLines();
   const d = kd("tl.created_at");
   const a14 = addDaysISO(ref, -13), b14s = addDaysISO(ref, -27), b14e = addDaysISO(ref, -14), a28 = addDaysISO(ref, -27), p28s = addDaysISO(ref, -55);
@@ -51,13 +56,13 @@ async function compute(ref: string): Promise<Content> {
           coalesce(sum(tl.pay) filter (where ${d} between ${a14}::date and ${ref}::date), 0)::float8 as s14,
           coalesce(sum(tl.pay) filter (where ${d} between ${b14s}::date and ${b14e}::date), 0)::float8 as p14,
           to_char(min(${d}), 'YYYY-MM-DD') as first_sale, to_char(max(${d}), 'YYYY-MM-DD') as last_sale
-        from ${TL} where tl.valid and tl.content_type = 'Video' and tl.content_id is not null group by tl.content_id
+        from ${TL} where tl.valid and tl.content_type = 'Video' and tl.content_id is not null and ${only} group by tl.content_id
       ) x left join tt_videos tv on tv.video_id = x.vid`),
     rows<{ t: string; now: number; before: number }>(sql`
       select tl.content_type as t,
         coalesce(sum(tl.pay) filter (where ${d} between ${a28}::date and ${ref}::date), 0)::float8 as now,
         coalesce(sum(tl.pay) filter (where ${d} between ${p28s}::date and ${addDaysISO(ref, -28)}::date), 0)::float8 as before
-      from ${TL} where tl.valid and tl.creator is not null and tl.content_type in ('Video', 'Livestream') group by 1`),
+      from ${TL} where tl.valid and tl.creator is not null and tl.content_type in ('Video', 'Livestream') and ${only} group by 1`),
     vault(),
   ]);
 

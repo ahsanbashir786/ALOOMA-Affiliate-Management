@@ -202,7 +202,7 @@ async function login(p, email) {
   const prodNames = await p.locator("[data-testid=action-row] p.text-\\[13\\.5px\\]").allInnerTexts();
   ok(prodNames.length === 0 || new Set(prodNames.map((x) => x.trim())).size === 1, `products: Actions shows only that product (${[...new Set(prodNames.map((x) => x.trim()))].join(", ")})`);
   await p.goto(BASE + "/affiliate/content?product=" + firstKey, { waitUntil: "networkidle" });
-  ok(!/Application error|Internal Server Error/.test(await p.locator("main").innerText()) && /Showing one product/.test(await p.locator("main").innerText()), "products: Content filters to that product");
+  ok(!/Application error|Internal Server Error/.test(await p.locator("main").innerText()) && /tab=dates/.test(p.url()) && (await p.getByTestId("date-videos").count()) === 1 && (await p.getByTestId("cd-showing").innerText()).length > 3, "products: Content opens on that product's videos in the dates view");
   // One Products screen: it carries everything Product Analysis shows.
   await p.goto(BASE + "/affiliate/products", { waitUntil: "networkidle" });
   const names1 = (await p.locator("[data-testid=prod-row] p.text-\\[15px\\]").allInnerTexts()).map((t) => t.trim()).filter(Boolean).sort();
@@ -233,10 +233,10 @@ async function login(p, email) {
   ok(prodLink > 0, "links: a video's product opens the product");
   if (someCreator) {
     const cname = someCreator.replace(/^@/, "").trim();
-    await p.goto(BASE + "/affiliate/content?creator=" + encodeURIComponent(cname), { waitUntil: "networkidle" });
-    const shown = await p.locator("[data-testid=content-rows] li").count();
-    const others = await p.locator("[data-testid=content-rows] button[title='Open details']").allInnerTexts();
-    ok(/Show all creators/.test(await p.locator("main").innerText()) && others.every((t) => t.replace(/^@/, "").trim() === cname), `links: a creator's videos filter works (${shown} shown for @${cname})`);
+    await p.goto(BASE + "/affiliate/content?creator=" + encodeURIComponent(cname) + "&from=2020-01-01&to=" + new Date().toISOString().slice(0, 10), { waitUntil: "networkidle" });
+    const shown = await p.locator("[data-testid=date-row]").count();
+    const others = await p.locator("[data-testid=date-row] [data-testid=date-creator]").allInnerTexts();
+    ok(shown > 0 && /Clear Filters/.test(await p.locator("main").innerText()) && others.every((t) => t.split("@").pop().trim() === cname), `links: a creator's videos filter works (${shown} shown for @${cname})`);
   }
   await p.goto(BASE + "/affiliate/products", { waitUntil: "networkidle" });
   // One side panel: product, creator and video open the same way and link to each other.
@@ -282,6 +282,61 @@ async function login(p, email) {
     ok((await ns.count()) === 0 || (await ns.locator("[data-testid=pd-orders-cell]").allInnerTexts()).every((t) => /\b0$/.test(t.trim())), "product detail: Posted, No Sale lists creators with 0 orders");
     await p.getByTestId("pd-back").click(); await p.waitForURL(/\/affiliate\/products\?.*from=2026-11-06/);
     ok(true, "product detail: Back returns to Products with the same dates");
+  }
+  { // Step 2: the selected product, creator and dates travel between Products, Creators and Content, and the figures agree.
+    const Q = "from=2026-11-06&to=2026-12-03";
+    await p.goto(BASE + `/affiliate/products?${Q}&sort=sales`, { waitUntil: "networkidle" });
+    const row0 = p.locator("[data-testid=prod-row]").first();
+    const hc = await row0.locator("a", { hasText: "Its Creators" }).getAttribute("href"), hv = await row0.locator("a", { hasText: "Its Videos" }).getAttribute("href");
+    ok(/product=/.test(hc) && /from=2026-11-06/.test(hc) && /to=2026-12-03/.test(hc) && /tab=dates/.test(hv) && /from=2026-11-06/.test(hv), "step 2: the Products list passes the product and the dates to Creators and Content");
+    const key = (await row0.getByTestId("prod-open").getAttribute("href")).match(/products\/([^?]+)/)[1];
+    await p.goto(BASE + `/affiliate/products/${key}?${Q}&size=all`, { waitUntil: "networkidle" });
+    const seller = p.locator("[data-testid=pd-row]").filter({ has: p.locator("[data-testid=pd-orders-cell]", { hasText: /[1-9]/ }) }).first();
+    const who = await seller.getAttribute("data-creator");
+    const dOrders = Number((await seller.getByTestId("pd-orders-cell").innerText()).replace(/\D/g, "")), dSales = (await seller.getByTestId("pd-sales-cell").locator("b").innerText()).trim();
+    await seller.locator("summary").click();
+    const topVideo = await seller.locator("[data-testid=pd-video]").evaluateAll((els) => els.filter((e) => e.getAttribute("data-video") !== "none").map((e) => ({ id: e.getAttribute("data-video"), orders: Number(e.getAttribute("data-orders")) }))[0]);
+    const cl = await seller.getByTestId("pd-to-creators").getAttribute("href"), vl = await seller.getByTestId("pd-to-content").getAttribute("href");
+    ok(new RegExp(`product=${key}`).test(cl) && /from=2026-11-06/.test(cl) && new RegExp(`creator=${who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(vl) && /to=2026-12-03/.test(vl), `step 2: the product screen's creator row links to Creators and Content with product, creator and dates (@${who})`);
+    // …Creators: same creator, same product, same dates.
+    await p.goto(BASE + cl, { waitUntil: "networkidle" });
+    const line = p.locator(`[data-testid="dir-${who}"] [data-testid=dir-line][data-product=${key}], [data-testid="dir-${who}"] [data-testid=dir-linked][data-product=${key}]`).first();
+    const cOrders = Number((await line.locator("div.tnum").nth(0).innerText()).split("\n")[0].replace(/\D/g, "")), cGmv = (await line.locator("div.tnum").nth(2).innerText()).split("\n")[0].trim();
+    ok(cOrders === dOrders && cGmv.replace(/\s/g, "") === dSales.replace(/\s/g, ""), `step 2: @${who} has the same orders (${cOrders}) and sales (${cGmv}) in Creators as on the product screen`);
+    ok((await line.getByTestId("sku-sampled").count()) === 1 && /In these dates|None in these dates|–/.test(await line.innerText()), "step 2: Creators shows this product's samples apart for the chosen dates");
+    // …Content: the same video.
+    const vlink = line.locator("[data-testid=line-videos] a").first();
+    if (await vlink.count()) {
+      await vlink.click(); await p.waitForURL(/affiliate\/content.*tab=dates/); await p.waitForSelector("[data-testid=date-row]", { timeout: 60000 });
+      const cRows = await p.locator("[data-testid=date-row]").evaluateAll((els) => els.map((e) => ({ id: e.getAttribute("data-video"), orders: Number(e.getAttribute("data-orders")) })));
+      ok(cRows.length > 0 && cRows.every((x) => x.id) && (!topVideo || cRows.some((x) => x.id === topVideo.id && x.orders === topVideo.orders)) && /3 Dec/.test(await p.getByTestId("cd-dates").innerText()), `step 2: Content shows the same video ${topVideo?.id} with ${topVideo?.orders} orders for @${who} (${cRows.length} rows, first ${JSON.stringify(cRows[0])}, ${await p.getByTestId("cd-dates").innerText().catch(() => "no dates")})`);
+    }
+    // A creator who got a sample only for another product but posted this one: 0 samples here, the video still appears.
+    const db2 = require("postgres")(process.env.DATABASE_URL, { prepare: false, max: 1 });
+    const [cand] = await db2`
+      with s as (
+        select r.creator, coalesce(pk_.product_key, pr.product_key, 'unmapped') as pk
+        from tt_sample_requests r left join tt_orders o on o.order_id = r.order_id left join tt_skus k on k.sku_id = r.sku_id
+        left join product_map pk_ on pk_.product_id = k.product_id left join product_map pr on pr.product_id = r.product_id
+        where r.creator is not null and r.order_id is not null and r.order_id !~ '^0*$' and coalesce(upper(r.status), '') !~ '(REJECT|EXPIRE|CANCEL)' and coalesce(upper(o.status), '') <> 'CANCELLED')
+      select s.creator, min(v.video_id) as video from s join tt_videos v on v.creator = s.creator
+      where (v.posted_at at time zone 'Asia/Kuala_Lumpur')::date between '2026-11-06' and '2026-12-03'
+        and exists (select 1 from jsonb_array_elements(coalesce(v.products, '[]'::jsonb)) p join product_map pm on pm.product_id = p->>'id' and pm.product_key = ${key})
+      group by s.creator having not bool_or(s.pk = ${key}) order by 1 limit 1`;
+    await db2.end();
+    if (cand) {
+      await p.goto(BASE + `/creators?q=${encodeURIComponent(cand.creator)}&product=${key}&${Q}`, { waitUntil: "networkidle" });
+      const ln = p.locator(`[data-testid="dir-${cand.creator}"] [data-testid=dir-line][data-product=${key}], [data-testid="dir-${cand.creator}"] [data-testid=dir-linked][data-product=${key}]`).first();
+      ok((await ln.getByTestId("samples-none-in").count()) === 1 && (await ln.getByTestId("samples-out").count()) === 0, `step 2: @${cand.creator} (sample for another product) has 0 samples of this product in Creators`);
+      await p.goto(BASE + `/affiliate/content?creator=${encodeURIComponent(cand.creator)}&product=${key}&${Q}`, { waitUntil: "networkidle" });
+      ok((await p.locator(`[data-testid=date-row][data-video="${cand.video}"]`).count()) === 1, `step 2: their video ${cand.video} still appears in Content for this product`);
+      await p.goto(BASE + `/affiliate/products/${key}?${Q}&q=${encodeURIComponent(cand.creator)}`, { waitUntil: "networkidle" });
+      ok(/^0\b/.test((await p.getByTestId("pd-samples").first().innerText()).replace("Samples", "").trim()), "step 2: the product screen also shows 0 samples for them");
+    }
+    // Filters are applied before the list is cut: choosing a product in Content changes the lists to that product.
+    await p.goto(BASE + `/affiliate/content?tab=heating&product=${key}`, { waitUntil: "networkidle" });
+    const pr = await p.locator("[data-testid=content-rows] [data-open-product]").allInnerTexts();
+    ok(pr.length === 0 || new Set(pr.map((t) => t.trim())).size === 1, `step 2: Content lists with a product chosen hold only that product (${pr.length} rows)`);
   }
   for (const srt of ["sales", "drop", "growth"]) { await p.goto(BASE + "/affiliate/products?sort=" + srt, { waitUntil: "networkidle" }); ok((await p.locator("[data-testid=prod-row]").count()) === prodRows, `products: sort "${srt}" keeps every product`); }
   const pa = await p.locator("aside nav a[aria-current=page]").allInnerTexts();

@@ -9,10 +9,11 @@ import { loadProductDetail, type DetailCreator, type DetailVideo } from "@/lib/p
 import { isProductKey, UNMAPPED } from "@/lib/products/catalog";
 import { fmtDayLabel, fmtFullDay, todayKL } from "@/lib/time";
 import { href, one, type SP } from "@/lib/url";
+import { LIFETIME_FROM } from "@/lib/range";
 import { pageOf, sizeFrom } from "@/lib/paging";
 import { buttonClasses, Card, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { ChangePill, StatTile } from "@/components/ui/stat-tile";
-import { ChipCount, ProductMark, chipClass } from "@/components/ui/crm";
+import { ChipCount, chipClass } from "@/components/ui/crm";
 import { Status } from "@/components/ui/status";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Pagination } from "@/components/ui/pagination";
@@ -89,6 +90,10 @@ export default async function ProductDetailPage({ params, searchParams }: { para
   const pg = pageOf(list, Math.max(1, Number(raw.page) || 1), size);
   const keep = { from: raw.from || undefined, to: raw.to || undefined, show: show || undefined, q: raw.q || undefined };
   const self = `/affiliate/products/${encodeURIComponent(key)}`;
+  const life = period.start <= LIFETIME_FROM;
+  // The same product and dates open the same figures in Creators and Content.
+  const toCreators = (creator?: string) => href("/creators", { product: key, q: creator, from: period.start, to: period.end });
+  const toVideos = (creator?: string) => href("/affiliate/content", { product: key, creator, tab: "dates", from: period.start, to: period.end });
 
   return (
     <div className="space-y-5">
@@ -96,13 +101,13 @@ export default async function ProductDetailPage({ params, searchParams }: { para
       <PageHeader
         title={d.name}
         description="Every creator linked to this product in the chosen dates: by a sample of this product, a video that shows it, or a sale of it. Sales and orders use the portal's one definition: affiliate order lines of this product, not cancelled and not fully returned, dated by the order's Malaysia day; sales = unit price × quantity."
-        subtitle={<span className="tnum" data-testid="pd-dates">{fmtDayLabel(period.start)} – {fmtFullDay(period.end)} · compared with {fmtDayLabel(period.prevStart)} – {fmtFullDay(period.prevEnd)}</span>}
-        actions={<PeriodPicker from={raw.from ?? ""} to={raw.to ?? ""} today={todayKL()} />}
+        subtitle={<span className="tnum" data-testid="pd-dates">{life ? "Lifetime" : <>{fmtDayLabel(period.start)} – {fmtFullDay(period.end)} · compared with {fmtDayLabel(period.prevStart)} – {fmtFullDay(period.prevEnd)}</>}</span>}
+        actions={<><Link href={toCreators()} className={buttonClasses({ size: "sm" })} data-testid="pd-all-creators"><UsersRound className="size-3.5" />Creators Screen</Link><Link href={toVideos()} className={buttonClasses({ size: "sm" })} data-testid="pd-all-videos"><Clapperboard className="size-3.5" />Content Screen</Link><PeriodPicker from={raw.from ?? ""} to={raw.to ?? ""} today={todayKL()} /></>}
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5" data-testid="pd-kpis">
-        <StatTile icon={Wallet} label="Sales" value={fmtRM(d.totals.sales.now)} change={<ChangePill now={d.totals.sales.now} before={d.totals.sales.prev} />} note={`was ${fmtRM(d.totals.sales.prev)}`} testId="pd-sales" />
-        <StatTile icon={ShoppingBag} label="Orders" value={d.totals.orders.now.toLocaleString("en-MY")} change={<ChangePill now={d.totals.orders.now} before={d.totals.orders.prev} />} note={`was ${d.totals.orders.prev.toLocaleString("en-MY")}`} testId="pd-orders" />
+        <StatTile icon={Wallet} label="Sales" value={fmtRM(d.totals.sales.now)} change={life ? undefined : <ChangePill now={d.totals.sales.now} before={d.totals.sales.prev} />} note={life ? undefined : `was ${fmtRM(d.totals.sales.prev)}`} testId="pd-sales" />
+        <StatTile icon={ShoppingBag} label="Orders" value={d.totals.orders.now.toLocaleString("en-MY")} change={life ? undefined : <ChangePill now={d.totals.orders.now} before={d.totals.orders.prev} />} note={life ? undefined : `was ${d.totals.orders.prev.toLocaleString("en-MY")}`} testId="pd-orders" />
         <StatTile icon={UsersRound} label="Creators Selling" value={d.totals.sellers.toLocaleString("en-MY")} note={`${d.creators.length.toLocaleString("en-MY")} linked in all`} />
         <StatTile icon={Clapperboard} label="Videos Posted" value={d.totals.videos.toLocaleString("en-MY")} note="tagged with this product" />
         <StatTile icon={Gift} label="Samples Given" value={d.totals.samples.toLocaleString("en-MY")} note="of this product" className="col-span-2 lg:col-span-1" />
@@ -148,7 +153,11 @@ export default async function ProductDetailPage({ params, searchParams }: { para
                     <div className="px-5 pb-3 lg:pl-[64px]">
                       <div className="flex items-center justify-between pb-1.5 text-[12px] text-ink-3">
                         <span>{c.videos.length ? `${c.videos.length} video${c.videos.length === 1 ? "" : "s"} or LIVE, most orders first` : "No videos for this product in these dates."}</span>
-                        <OpenPanelButton username={c.creator} label="Creator details" className="font-medium text-brand hover:underline" />
+                        <span className="flex items-center gap-3">
+                          <Link href={toCreators(c.creator)} className="font-medium text-brand hover:underline" data-testid="pd-to-creators">In Creators</Link>
+                          <Link href={toVideos(c.creator)} className="font-medium text-brand hover:underline" data-testid="pd-to-content">In Content</Link>
+                          <OpenPanelButton username={c.creator} label="Creator details" className="font-medium text-brand hover:underline" />
+                        </span>
                       </div>
                       {c.videos.length > 0 && (
                         <ul className="overflow-hidden rounded-lg border border-line bg-surface-2/40" data-testid="pd-videos">

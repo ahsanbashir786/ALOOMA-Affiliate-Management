@@ -10,6 +10,7 @@ import { analyseProducts } from "@/lib/products/analysis";
 import { fewCreators, judgeProduct } from "@/lib/affiliate/product-levers";
 import { fmtDayLabel, fmtFullDay, todayKL } from "@/lib/time";
 import { href, one, type SP } from "@/lib/url";
+import { LIFETIME_FROM } from "@/lib/range";
 import { buttonClasses, Card, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { ChipCount, ProductMark, chipClass, rowActionClass } from "@/components/ui/crm";
 import { ACTIVE_PILL } from "@/components/ui/tab-links";
@@ -23,6 +24,7 @@ import { BUCKETS } from "@/lib/products/diagnose";
 import { cn, fmtCompact, fmtRM } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Products" };
+const isLife = (start: string) => start <= LIFETIME_FROM;
 const GRID = "lg:grid-cols-[minmax(270px,1.7fr)_minmax(140px,0.9fr)_minmax(110px,0.7fr)_110px_80px_90px_80px_100px]";
 const TAGS = ["Growing", "Steady", "Slipping", "Dying"] as const;
 const SORTS = [{ key: "order", label: "Your Order" }, { key: "sales", label: "Biggest Sales" }, { key: "drop", label: "Biggest Drop" }, { key: "growth", label: "Biggest Growth" }] as const;
@@ -65,7 +67,7 @@ export default async function AffiliateProductsPage({ searchParams }: { searchPa
     <div className="space-y-5">
       <PageHeader
         title="Products"
-        subtitle={<span className="tnum">{fmtDayLabel(period.start)} – {fmtFullDay(period.end)} · compared with {fmtDayLabel(period.prevStart)} – {fmtFullDay(period.prevEnd)}</span>}
+        subtitle={isLife(period.start) ? <span>Lifetime</span> : <span className="tnum">{fmtDayLabel(period.start)} – {fmtFullDay(period.end)} · compared with {fmtDayLabel(period.prevStart)} – {fmtFullDay(period.prevEnd)}</span>}
         description={<span>Each product: how it is doing, why, and what to do. Sales = active creators × videos × sales per video · <span className="tnum">{fmtDayLabel(period.start)} – {fmtFullDay(period.end)}</span> against <span className="tnum">{fmtDayLabel(period.prevStart)} – {fmtFullDay(period.prevEnd)}</span></span>}
         actions={<PeriodPicker from={raw.from ?? ""} to={raw.to ?? ""} today={todayKL()} keep={{ tag: tag, sort: sort === "order" ? "" : sort }} />}
       />
@@ -109,7 +111,7 @@ export default async function AffiliateProductsPage({ searchParams }: { searchPa
                     <ProductMark name={p.name} size={38} />
                     <div className="min-w-0">
                       <p className="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-ink">
-                        <Link href={href(`/affiliate/products/${encodeURIComponent(p.key)}`, { from: raw.from || undefined, to: raw.to || undefined })} className="line-clamp-2 hover:text-brand" data-testid="prod-open">{p.name}</Link>
+                        <Link href={href(`/affiliate/products/${encodeURIComponent(p.key)}`, { from: period.start, to: period.end })} className="line-clamp-2 hover:text-brand" data-testid="prod-open">{p.name}</Link>
                         <OpenProductButton pkey={p.key} ariaLabel={`Quick look: ${p.name}`} label={<PanelRightOpen className="size-3.5" />} className="grid size-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-brand" />
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-1.5"><TagBadge tag={p.diagnosis.tag} /><HealthChip fragile={p.diagnosis.fragile} oldPct={p.diagnosis.oldShare} />{few && <Status tone="warn">Short Of Creators</Status>}</p>
@@ -150,8 +152,8 @@ export default async function AffiliateProductsPage({ searchParams }: { searchPa
                       {p.diagnosis.reasons[0] && <p className="mt-2 flex items-start gap-2 text-[13px] leading-snug text-ink-2"><span className={cn("mt-1.5 size-2 shrink-0 rounded-full", p.diagnosis.reasons[0].tone === "good" ? "bg-good" : p.diagnosis.reasons[0].tone === "bad" ? "bg-critical" : p.diagnosis.reasons[0].tone === "warn" ? "bg-warn" : "bg-ink-3")} />{p.diagnosis.reasons[0].text}</p>}
                       <p className="tnum mt-2 text-[12px] text-ink-3">{m.salesPerNewVideo.now != null ? `${fmtRM(m.salesPerNewVideo.now)} per new video` : ""}</p>
                       <p className="mt-3 flex flex-wrap gap-2 text-[13px]">
-                        <Link href={href("/creators", { product: p.key })} className={rowActionClass("h-7")}>Its Creators</Link>
-                        <Link href={href("/affiliate/content", { product: p.key })} className={rowActionClass("h-7")}>Its Videos</Link>
+                        <Link href={href("/creators", { product: p.key, from: period.start, to: period.end })} className={rowActionClass("h-7")}>Its Creators</Link>
+                        <Link href={href("/affiliate/content", { product: p.key, tab: "dates", from: period.start, to: period.end })} className={rowActionClass("h-7")}>Its Videos</Link>
                         <Link href={href(`/products/${p.key}`, {})} className={rowActionClass("h-7")}>Full Analysis</Link>
                       </p>
                     </div>

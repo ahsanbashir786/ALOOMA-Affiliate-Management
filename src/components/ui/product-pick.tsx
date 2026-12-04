@@ -11,7 +11,7 @@ export function ProductPick({ options, value, param, label, allLabel }: { option
       onChange={(e) => {
         const next = new URLSearchParams(params.toString());
         if (e.target.value) next.set(param, e.target.value); else next.delete(param);
-        next.delete("mp");
+        next.delete("mp"); next.delete("page");
         const to = `${path}${next.toString() ? `?${next}` : ""}`;
         startNav(to); router.replace(to, { scroll: false });
       }}
