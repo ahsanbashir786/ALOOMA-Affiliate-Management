@@ -26,7 +26,8 @@ import { LineAction } from "@/components/creators/line-action";
 import { Avatar } from "@/components/creators/avatar";
 import { TierBadge } from "@/components/creators/tier-badge";
 import { cn, fmtCompact, fmtRM } from "@/lib/utils";
-import { groupByDue, loadOpenFollowUps, type FollowUp } from "@/lib/follow-ups";
+import { groupByDue, loadHistory, loadOpenFollowUps, type ClosedFollowUp, type FollowUp } from "@/lib/follow-ups";
+import { FollowUpManage } from "@/components/products/follow-up-manage";
 import { FU_LABEL } from "@/lib/follow-up-kinds";
 
 export const metadata: Metadata = { title: "Actions" };
@@ -111,7 +112,7 @@ function VideoWorkRow({ w }: { w: Extract<WorkItem, { kind: "video" }> }) {
 }
 
 /** One saved follow-up: who, what to ask, the evidence, the owner and when it is due, with links back to the records. */
-function FollowUpRow({ f, hi }: { f: FollowUp; hi: boolean }) {
+function FollowUpRow({ f, hi, staff }: { f: FollowUp; hi: boolean; staff: { id: string; name: string }[] | null }) {
   const productHref = href(`/affiliate/products/${encodeURIComponent(f.productKey)}`, { from: f.periodFrom ?? undefined, to: f.periodFrom ? f.periodTo ?? undefined : undefined });
   return (
     <li id={`fu-${f.id}`} className={cn("grid scroll-mt-24 grid-cols-1 gap-x-4 gap-y-2 border-b border-line px-5 py-3 last:border-b-0 lg:grid-cols-[minmax(180px,1fr)_minmax(240px,2fr)_150px] lg:items-start", hi && "bg-brand-soft/50 ring-2 ring-inset ring-brand/30")}
@@ -129,6 +130,7 @@ function FollowUpRow({ f, hi }: { f: FollowUp; hi: boolean }) {
           {f.evidence && <span>{f.evidence}</span>}
           {f.videoUrl && <a href={f.videoUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-medium text-brand hover:underline" data-testid="fu-link-video">Open Video<ExternalLink className="size-3" /></a>}
         </p>
+        {staff && <FollowUpManage key={`${f.id}:${f.ask}:${f.ownerId}:${f.dueOn}`} id={f.id} ask={f.ask} ownerId={f.ownerId} dueOn={f.dueOn} staff={staff} />}
       </div>
       <div className="text-[12.5px] lg:text-right">
         <p className="inline-flex items-center gap-1 font-medium text-ink-2 lg:justify-end" data-testid="fu-row-owner"><UserRound className="size-3.5" />{f.ownerName ?? "No owner"}</p>
@@ -138,13 +140,13 @@ function FollowUpRow({ f, hi }: { f: FollowUp; hi: boolean }) {
   );
 }
 
-function FollowUpGroup({ title, items, testId, tone, hi }: { title: string; items: FollowUp[]; testId: string; tone: string; hi: number }) {
+function FollowUpGroup({ title, items, testId, tone, hi, staff }: { title: string; items: FollowUp[]; testId: string; tone: string; hi: number; staff: { id: string; name: string }[] | null }) {
   if (!items.length) return null;
-  return <div data-testid={testId}><p className={cn("border-b border-line bg-surface-2/60 px-5 py-1.5 text-[11.5px] font-semibold tracking-wide", tone)}>{title} · {items.length}</p><ul>{items.map((f) => <FollowUpRow key={f.id} f={f} hi={f.id === hi} />)}</ul></div>;
+  return <div data-testid={testId}><p className={cn("border-b border-line bg-surface-2/60 px-5 py-1.5 text-[11.5px] font-semibold tracking-wide", tone)}>{title} · {items.length}</p><ul>{items.map((f) => <FollowUpRow key={f.id} f={f} hi={f.id === hi} staff={staff} />)}</ul></div>;
 }
 
 /** Today's Work: saved follow-ups, overdue first, then due today; later ones are kept below so nothing saved is out of sight. */
-function FollowUpsCard({ list, owner, hi }: { list: FollowUp[]; owner: string; hi: number }) {
+function FollowUpsCard({ list, owner, hi, staff, history }: { list: FollowUp[]; owner: string; hi: number; staff: { id: string; name: string }[] | null; history: { rows: ClosedFollowUp[]; total: number } }) {
   const owners = [...new Map(list.map((f) => [f.ownerId ?? "none", f.ownerName ?? "No owner"])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const shown = owner ? list.filter((f) => (f.ownerId ?? "none") === owner) : list;
   const g = groupByDue(shown);
@@ -158,18 +160,33 @@ function FollowUpsCard({ list, owner, hi }: { list: FollowUp[]; owner: string; h
           {owners.map(([id, name]) => <Link key={id} href={href("/affiliate/actions", { fo: id })} scroll={false} aria-current={owner === id ? "page" : undefined} className={chipClass(owner === id)} data-owner={name}>{name}<span className="tnum text-[12px] text-ink-3">{list.filter((f) => (f.ownerId ?? "none") === id).length}</span></Link>)}
         </nav>}
       </div>
-      {shown.length === 0 ? <p className="px-5 py-6 text-[13px] text-ink-3" data-testid="fu-empty">No follow-ups yet. Open a product and use Create Follow-Up on one of its Opportunities.</p> : (
+      {shown.length === 0 ? <p className="px-5 py-6 text-[13px] text-ink-3" data-testid="fu-empty">{history.total > 0 && !owner ? "No open follow-ups. Closed ones are in History below." : "No open follow-ups. Open a product and use Create Follow-Up on one of its Opportunities."}</p> : (
         <>
-          <FollowUpGroup title="Overdue" items={g.overdue} testId="fu-overdue" tone="text-critical" hi={hi} />
-          <FollowUpGroup title="Due Today" items={g.today} testId="fu-today" tone="text-warn" hi={hi} />
+          <FollowUpGroup title="Overdue" items={g.overdue} testId="fu-overdue" tone="text-critical" hi={hi} staff={staff} />
+          <FollowUpGroup title="Due Today" items={g.today} testId="fu-today" tone="text-warn" hi={hi} staff={staff} />
           {!g.overdue.length && !g.today.length && <p className="px-5 py-4 text-[13px] text-ink-3" data-testid="fu-none-due"><Check className="mr-1 inline size-4 text-good" />Nothing overdue or due today.</p>}
           {g.later.length > 0 && (
             <details open={laterOpen} className="border-t border-line" data-testid="fu-later">
               <summary className="cursor-pointer list-none px-5 py-2 text-[12.5px] font-medium text-brand hover:underline [&::-webkit-details-marker]:hidden">Coming Up · {g.later.length}</summary>
-              <ul>{g.later.map((f) => <FollowUpRow key={f.id} f={f} hi={f.id === hi} />)}</ul>
+              <ul>{g.later.map((f) => <FollowUpRow key={f.id} f={f} hi={f.id === hi} staff={staff} />)}</ul>
             </details>
           )}
         </>
+      )}
+      {history.total > 0 && (
+        <details className="border-t border-line" data-testid="fu-history">
+          <summary className="cursor-pointer list-none px-5 py-2 text-[12.5px] font-medium text-brand hover:underline [&::-webkit-details-marker]:hidden">History · {history.total.toLocaleString("en-MY")}</summary>
+          <ul>
+            {history.rows.map((f) => (
+              <li key={f.id} className="grid grid-cols-1 gap-x-4 gap-y-1 border-t border-line px-5 py-2.5 text-[12.5px] lg:grid-cols-[minmax(180px,1fr)_minmax(240px,2fr)_190px]" data-testid="fu-history-row" data-id={f.id} data-status={f.status} data-owner={f.ownerName ?? ""} data-closed-by={f.closedBy ?? ""}>
+                <div className="min-w-0"><Link href={`/creators/${encodeURIComponent(f.username)}`} className="font-semibold text-ink hover:text-brand">@{f.username}</Link><span className="block truncate text-ink-3">{f.productName}</span></div>
+                <p className="text-ink-2"><Status tone={f.status === "completed" ? "good" : "neutral"} className="mr-1.5 align-middle">{f.status === "completed" ? "Completed" : "Cancelled"}</Status>{f.ask}</p>
+                <p className="text-ink-3 lg:text-right" data-testid="fu-history-by">{f.status === "completed" ? "Completed" : "Cancelled"} by {f.closedBy ?? "someone"} · {fmtDayLabel(f.closedAt)}<span className="block">Owner {f.ownerName ?? "none"} · was due {fmtDayLabel(f.dueOn)}</span></p>
+              </li>
+            ))}
+          </ul>
+          {history.total > history.rows.length && <p className="border-t border-line px-5 py-2 text-[12px] text-ink-3">Showing the latest {history.rows.length} of {history.total.toLocaleString("en-MY")}.</p>}
+        </details>
       )}
     </Card>
   );
@@ -193,7 +210,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
   const { queue, guard } = data;
   const planCount = await openTaskCount().catch(() => ({ open: 0, overdue: 0 }));
   const tab: TabKey = one(sp.tab) === "plan" ? "plan" : one(sp.tab) === "creators" || sp.lever || sp.product || sp.view ? "creators" : "today";
-  const [work, followUps] = await Promise.all([loadWork(), loadOpenFollowUps()]);
+  const [work, followUps, history] = await Promise.all([loadWork(), loadOpenFollowUps(), loadHistory()]);
   const today0 = todayKL();
   const todayN = (work?.items.length ?? 0) + followUps.filter((f) => f.dueOn <= today0).length;
   if (tab === "today" && work) {
@@ -208,6 +225,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
     const period = `Last 28 days to ${fmtDayLabel(work.ref)}`;
     const e = work.eff;
     const staff = can(user, "users") ? await staffList() : [];
+    const canManage = can(user, "creators") && !user.readOnly;
     const qs = (extra: Record<string, string | number | undefined>) => href("/affiliate/actions", { kind: kind || undefined, ...extra });
     return (
       <div className="space-y-6">
@@ -221,7 +239,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
           <StatTile icon={ListTodo} tone="warn" label="Left To Do" value={work.items.length.toLocaleString("en-MY")} note={e.daysToClear != null ? `≈ ${e.daysToClear.toLocaleString("en-MY")} days at this pace` : "no pace yet"} />
         </div>
         {work.guard.high && <div className="rounded-xl border border-warn/25 bg-gradient-to-r from-warn-soft to-surface px-4 py-3 text-[13px] text-ink shadow-elev-1" data-testid="guard-banner"><b>Chase idle samples first.</b> {(work.guard.notPosted + work.guard.noSale).toLocaleString("en-MY")} samples already sent have not turned into sales, so new creators are held back ({queue.held.length.toLocaleString("en-MY")} waiting).</div>}
-        <FollowUpsCard list={followUps} owner={one(sp.fo) ?? ""} hi={Number(one(sp.fu)) || 0} />
+        <FollowUpsCard list={followUps} owner={one(sp.fo) ?? ""} hi={Number(one(sp.fu)) || 0} staff={canManage ? await staffList() : null} history={history} />
         <Card>
           <nav aria-label="Kind" className="flex flex-wrap gap-2 border-b border-line px-5 py-3" data-testid="kind-chips">
             {[{ key: "", label: "All", n: work.items.length, icon: ListTodo }, ...(["creator", "task", "video"] as const).map((k) => ({ key: k as string, label: KIND_LABEL[k], n: counts[k], icon: KIND_ICON[k] }))].map((c) => (

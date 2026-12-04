@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, ChevronRight, Clapperboard, ExternalLink, Gift, Lightbulb, Package, Radio, RotateCcw, SearchCheck, ShoppingBag, UsersRound, Video, Wallet } from "lucide-react";
 import { gate } from "@/lib/gate";
 import { can } from "@/lib/can";
-import { creatorOwners, openFollowUpsFor, sameKey, type FollowUpKind } from "@/lib/follow-ups";
+import { creatorOwners, lastClosedFor, openFollowUpsFor, sameKey, type FollowUpKind } from "@/lib/follow-ups";
 import { getHandler, staffList } from "@/lib/affiliate/work";
 import { FollowUpButton } from "@/components/products/follow-up-button";
 import { hasSyncedData } from "@/lib/creators/load";
@@ -203,15 +203,16 @@ export default async function ProductDetailPage({ params, searchParams }: { para
   // Follow-ups: who can save them, the default owner (the creator's own owner first), and which opportunities are already assigned.
   const canAct = can(user, "creators") && !user.readOnly;
   const oppCreators = [...new Set([...opps.fresh, ...opps.reconnect, ...opps.review].map((x) => x.creator))];
-  const [staff, owners, open, handler] = await Promise.all([canAct ? staffList() : Promise.resolve([]), creatorOwners(oppCreators), openFollowUpsFor(key), getHandler()]);
+  const [staff, owners, open, handler, closed] = await Promise.all([canAct ? staffList() : Promise.resolve([]), creatorOwners(oppCreators), openFollowUpsFor(key), getHandler(), lastClosedFor(key)]);
   const isStaff = (id: string | null | undefined) => !!id && staff.some((x) => x.id === id);
   const dueDefault = addDaysISO(todayKL(), 2);
   const follow = (f: FollowFrom) => {
     const own = owners.get(f.creator);
     const [ownerId, ownerWhy] = isStaff(own) ? [own!, "The creator's owner"] : isStaff(handler?.id) ? [handler!.id, "No creator owner: the affiliate handler"] : isStaff(user.id) ? [user.id, "No creator owner: you"] : [null, "No creator owner: choose one"];
-    const a = open.get(sameKey(f.kind, f.creator, key, f.video?.id));
+    const k = sameKey(f.kind, f.creator, key, f.video?.id);
+    const a = open.get(k), last = closed.get(k);
     return <FollowUpButton kind={f.kind} username={f.creator} productKey={key} productName={d.name} ask={f.ask} videoId={f.video?.id ?? null} videoUrl={f.video?.url ?? null} evidence={f.evidence} periodFrom={life ? null : period.start} periodTo={period.end}
-      staff={staff} ownerId={ownerId} ownerWhy={ownerWhy} dueOn={dueDefault} assigned={a ? { id: a.id, owner: a.ownerName, dueOn: a.dueOn } : null} canAct={canAct} />;
+      staff={staff} ownerId={ownerId} ownerWhy={ownerWhy} dueOn={dueDefault} assigned={a ? { id: a.id, owner: a.ownerName, dueOn: a.dueOn } : null} last={a ? null : last ?? null} canAct={canAct} />;
   };
   // The same product and dates open the same figures in Creators and Content.
   const toCreators = (creator?: string) => href("/creators", { product: key, q: creator, from: period.start, to: period.end });

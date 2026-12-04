@@ -49,3 +49,39 @@ export async function createFollowUp(input: FollowUpInput): Promise<FollowUpResu
   revalidatePath("/affiliate/actions");
   return { id: Number(row.id), existing: made.length === 0, owner: (row.owner as string | null) ?? null, dueOn: row.due as string };
 }
+
+const Edit = z.object({
+  id: z.number().int().positive(),
+  ask: z.string().trim().min(3, "Write what to ask for.").max(600, "Keep the ask under 600 characters."),
+  ownerId: z.string().uuid("Choose an owner."),
+  dueOn: Day,
+});
+export type FollowUpEdit = z.input<typeof Edit>;
+export type ManageResult = { ok?: true; status?: string; error?: string };
+
+/** Changes the ask, owner or due date of an OPEN follow-up. A closed one is history and cannot be edited. */
+export async function updateFollowUp(input: FollowUpEdit): Promise<ManageResult> {
+  const user = await requirePermission("creators");
+  const p = Edit.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the form." };
+  const f = p.data;
+  const [staff] = await q(sql`select 1 as x from users u join roles r on r.id = u.role_id where u.id = ${f.ownerId}::uuid and u.active and not r.read_only`);
+  if (!staff) return { error: "That team member is not active." };
+  const done = await q(sql`update follow_ups set ask = ${f.ask}, owner_id = ${f.ownerId}::uuid, due_on = ${f.dueOn}::date, updated_at = now(), updated_by = ${user.id}::uuid
+    where id = ${f.id} and status = 'open' returning id`);
+  revalidatePath("/affiliate/actions"); revalidatePath("/affiliate/products", "layout");
+  return done.length ? { ok: true } : { error: "This follow-up is already closed." };
+}
+
+/** Closes an open follow-up as Completed (the ask was carried out) or Cancelled. Closing twice does nothing the second time. */
+export async function closeFollowUp(id: number, status: "completed" | "cancelled"): Promise<ManageResult> {
+  const user = await requirePermission("creators");
+  const p = z.object({ id: z.number().int().positive(), status: z.enum(["completed", "cancelled"]) }).safeParse({ id, status });
+  if (!p.success) return { error: "Choose Completed or Cancelled." };
+  const done = await q(sql`update follow_ups set status = ${p.data.status}, closed_at = now(), closed_by = ${user.id}::uuid
+    where id = ${p.data.id} and status = 'open' returning id`);
+  revalidatePath("/affiliate/actions"); revalidatePath("/affiliate/products", "layout");
+  if (done.length) return { ok: true, status: p.data.status };
+  const [now] = await q(sql`select status from follow_ups where id = ${p.data.id}`);
+  return now ? { ok: true, status: now.status as string, error: undefined } : { error: "Follow-up not found." };
+}

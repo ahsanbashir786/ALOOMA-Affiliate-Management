@@ -15,6 +15,10 @@ export type FollowUp = {
   /** Days past due (0 when due today or later). */
   overdue: number;
 };
+/** A follow-up that was closed: kept as history. */
+export type ClosedFollowUp = FollowUp & { status: "completed" | "cancelled"; closedAt: string; closedBy: string | null };
+/** The last status of an opportunity that has no open follow-up. */
+export type LastStatus = { id: number; status: "completed" | "cancelled"; on: string; by: string | null };
 
 type Raw = { id: number; kind: string; username: string; product_key: string; ask: string; video_id: string | null; video_url: string | null; evidence: string; period_from: string | null; period_to: string | null; owner_id: string | null; owner_name: string | null; due_on: string; created_at: string; created_by: string | null; same_key: string };
 const cast = (r: Raw, today: string): FollowUp => ({
@@ -57,4 +61,29 @@ export function groupByDue(list: FollowUp[], today = todayKL()) {
     today: list.filter((f) => f.dueOn === today).sort((a, b) => a.id - b.id),
     later: list.filter((f) => f.dueOn > today).sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.id - b.id),
   };
+}
+
+/** The most recent closed follow-up for each opportunity of one product (shown on the opportunity when nothing is open). */
+export async function lastClosedFor(productKey: string): Promise<Map<string, LastStatus>> {
+  const r = await rows<{ same_key: string; id: number; status: string; on: string; by: string | null }>(sql`
+    select distinct on (f.same_key) f.same_key, f.id, f.status, to_char(f.closed_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as on, c.name as by
+    from follow_ups f left join users c on c.id = f.closed_by
+    where f.product_key = ${productKey} and f.status <> 'open' and f.closed_at is not null order by f.same_key, f.closed_at desc, f.id desc`);
+  return new Map(r.map((x) => [x.same_key, { id: x.id, status: x.status as LastStatus["status"], on: x.on, by: x.by }]));
+}
+
+/** Closed follow-ups, newest first. */
+export async function loadHistory(limit = 30): Promise<{ rows: ClosedFollowUp[]; total: number }> {
+  const today = todayKL();
+  const [r, [n]] = await Promise.all([
+    rows<Raw & { status: string; closed_at: string; closed_by_name: string | null }>(sql`
+      select f.id, f.kind, f.username, f.product_key, f.ask, f.video_id, f.video_url, f.evidence,
+        to_char(f.period_from, 'YYYY-MM-DD') as period_from, to_char(f.period_to, 'YYYY-MM-DD') as period_to,
+        f.owner_id::text as owner_id, u.name as owner_name, to_char(f.due_on, 'YYYY-MM-DD') as due_on, f.created_at::text as created_at, c.name as created_by, f.same_key,
+        f.status, to_char(f.closed_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as closed_at, x.name as closed_by_name
+      from follow_ups f left join users u on u.id = f.owner_id left join users c on c.id = f.created_by left join users x on x.id = f.closed_by
+      where f.status <> 'open' order by f.closed_at desc nulls last, f.id desc limit ${limit}`),
+    rows<{ n: number }>(sql`select count(*)::int as n from follow_ups where status <> 'open'`),
+  ]);
+  return { rows: r.map((x) => ({ ...cast(x, today), overdue: 0, status: x.status as ClosedFollowUp["status"], closedAt: x.closed_at, closedBy: x.closed_by_name })), total: n?.n ?? 0 };
 }

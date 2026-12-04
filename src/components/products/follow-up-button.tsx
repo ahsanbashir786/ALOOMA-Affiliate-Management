@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CalendarClock, CheckCircle2, ExternalLink, ListPlus, UserRound } from "lucide-react";
 import { createFollowUp } from "@/app/actions/follow-ups";
 import type { FollowUpKind } from "@/lib/follow-up-kinds";
+import type { LastStatus } from "@/lib/follow-ups";
 import { buttonClasses } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
@@ -14,7 +15,7 @@ type Props = {
   kind: FollowUpKind; username: string; productKey: string; productName: string; ask: string;
   videoId: string | null; videoUrl: string | null; evidence: string; periodFrom: string | null; periodTo: string | null;
   staff: { id: string; name: string }[]; ownerId: string | null; ownerWhy: string; dueOn: string;
-  assigned: Assigned | null; canAct: boolean;
+  assigned: Assigned | null; last: LastStatus | null; canAct: boolean;
 };
 
 const workHref = (id: number) => `/affiliate/actions?fu=${id}#fu-${id}`;
@@ -41,8 +42,14 @@ export function FollowUpButton(p: Props) {
       </p>
     );
   }
-  if (!p.canAct) return null;
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className={cn(buttonClasses({ size: "sm" }), "mt-1.5 h-7 px-2 text-[12px]")} data-testid="fu-create"><ListPlus className="size-3.5" />Create Follow-Up</button>;
+  // Nothing open: the last closed follow-up (if any) is shown, and staff can deliberately start a new one.
+  const lastLine = p.last && (
+    <p className="mt-1.5 text-[12px] text-ink-3" data-testid="fu-last" data-status={p.last.status} data-id={p.last.id}>
+      <span className={cn("font-medium", p.last.status === "completed" ? "text-good" : "text-ink-2")}>{p.last.status === "completed" ? "Last Follow-Up Completed" : "Last Follow-Up Cancelled"}</span> · {day(p.last.on)}{p.last.by ? ` · ${p.last.by}` : ""} · <Link href="/affiliate/actions" className="font-medium text-brand hover:underline" data-testid="fu-history-link">History</Link>
+    </p>
+  );
+  if (!p.canAct) return lastLine || null;
+  if (!open) return <>{lastLine}<button type="button" onClick={() => setOpen(true)} className={cn(buttonClasses({ size: "sm" }), "mt-1.5 h-7 px-2 text-[12px]")} data-testid="fu-create"><ListPlus className="size-3.5" />{p.last ? "Create New Follow-Up" : "Create Follow-Up"}</button></>;
 
   const save = () => {
     setErr("");
