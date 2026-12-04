@@ -6,6 +6,8 @@ import { maskPhone } from "@/lib/whatsapp";
 import { ExternalLink, MessageCircle, Users } from "lucide-react";
 import { can, mayEditContacts } from "@/lib/auth";
 import { gate } from "@/lib/gate";
+import { AfterContactView } from "@/components/products/after-contact";
+import { afterKey, loadAfterContact } from "@/lib/products/after-contact";
 import { ACTION_ORDER, getAffiliateDirectory, STATUS_ORDER, type DirLine, type DirRow } from "@/lib/creators/workflow/directory";
 import { parseCreatorParams } from "@/lib/creators/params";
 import { getStaff, syncFreshness } from "@/lib/creators/meta";
@@ -163,6 +165,7 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
   const size = sizeFrom(sp, SIZE);
   const per = size === "all" ? 100_000 : size;
   const dir = await getAffiliateDirectory({ ...opts, size: per, page: size === "all" ? 1 : opts.page });
+  const after = await loadAfterContact(dir.rows.flatMap((r) => [...r.lines, ...(r.linked ?? [])].filter((l) => l.pid).map((l) => ({ creator: r.username, pk: l.pid! }))));
   const ov = dir.overview!;
   const periodLabel = opts.range ? `${fmtDayLabel(opts.range.start)} – ${fmtDayLabel(opts.range.end)}` : "All time";
   const values = { q: opts.q ?? "", samples: opts.samples ?? "all", product: opts.product ?? "", status: opts.status ?? "", stage: opts.stage ?? "", action: opts.action ?? "", type: opts.type ?? "", wa: opts.wa ?? "", contact: opts.contact ?? "", owner: opts.owner ?? "", tier: opts.tier ?? "", sort: opts.sort ?? "gmv", from: opts.from, to: opts.to, sfrom: opts.sent?.start ?? "", sto: opts.sent?.end ?? "" };
@@ -243,7 +246,7 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
                     {[...r.lines, ...(r.linked ?? [])].map((l, i) => (
                       <Fragment key={`${l.pid ?? "n"}${l.linkedOnly ? "-linked" : ""}${i}`}>
                         <div data-testid={l.linkedOnly ? "dir-linked" : "dir-line"} data-product={l.pid ?? ""} className={cn("col-start-2 col-end-7 grid grid-cols-subgrid items-start gap-x-3", i > 0 && "border-t border-dashed border-line pt-3")} style={{ gridRow: i + 1 }}>
-                          <div className="min-w-0"><ProductName l={l} q={dateQ} /></div>
+                          <div className="min-w-0"><ProductName l={l} q={dateQ} /><AfterContactView a={l.pid ? after.get(afterKey(r.username, l.pid)) : undefined} compact /></div>
                           <div className="min-w-0"><SkuSampled l={l} ranged={!!opts.range} /></div>
                           <Orders l={l} /><Videos l={l} to={videosLink(r.username, l)} /><Gmv l={l} />
                         </div>
@@ -266,6 +269,7 @@ export default async function CreatorsPage({ searchParams }: PageProps<"/creator
                     {[...r.lines, ...(r.linked ?? [])].map((l, i) => (
                       <div key={`${l.pid ?? `m${i}`}${l.linkedOnly ? "-linked" : ""}`} data-testid="dir-line-m" className="rounded-xl bg-surface-2 p-3.5">
                         <ProductName l={l} q={dateQ} />
+                        <AfterContactView a={l.pid ? after.get(afterKey(r.username, l.pid)) : undefined} compact />
                         {((l.samplesIn?.length ?? 0) + (l.samplesOut?.length ?? 0)) > 0 && <div className="mt-1"><p className="text-[12px] text-ink-3">Samples</p><SkuSampled l={l} ranged={!!opts.range} /></div>}
                         <div className="mt-2.5 grid grid-cols-3 gap-2 text-[13px]">
                           <div><p className="text-ink-3">Orders</p><Orders l={l} /></div>

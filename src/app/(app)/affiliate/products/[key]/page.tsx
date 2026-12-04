@@ -7,6 +7,8 @@ import { creatorOwners, lastClosedFor, openFollowUpsFor, sameKey } from "@/lib/f
 import type { OPP_KINDS } from "@/lib/follow-up-kinds";
 import { getHandler, staffList } from "@/lib/affiliate/work";
 import { FollowUpButton } from "@/components/products/follow-up-button";
+import { AfterContactView } from "@/components/products/after-contact";
+import { afterKey, loadAfterContact } from "@/lib/products/after-contact";
 import { hasSyncedData } from "@/lib/creators/load";
 import { parseRange } from "@/lib/creators/params";
 import { resolvePeriod } from "@/lib/products/analysis";
@@ -201,6 +203,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
   const self = `/affiliate/products/${encodeURIComponent(key)}`;
   const life = period.start <= LIFETIME_FROM;
   const opps = productOpportunities(d, period, life);
+  const after = await loadAfterContact(d.creators.map((c) => ({ creator: c.creator, pk: key })));
   // Follow-ups: who can save them, the default owner (the creator's own owner first), and which opportunities are already assigned.
   const canAct = can(user, "creators") && !user.readOnly;
   const oppCreators = [...new Set([...opps.fresh, ...opps.reconnect, ...opps.review].map((x) => x.creator))];
@@ -277,6 +280,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
                       <ChevronRight className="hidden size-4 text-ink-3 transition-transform group-open:rotate-90 lg:block" />
                     </summary>
                     <div className="px-5 pb-3 lg:pl-[64px]">
+                      <AfterContactView a={after.get(afterKey(c.creator, key))} />
                       <div className="flex items-center justify-between pb-1.5 text-[12px] text-ink-3">
                         <span>{c.videos.length ? `${c.videos.length} video${c.videos.length === 1 ? "" : "s"} or LIVE, most orders first` : "No videos for this product in these dates."}</span>
                         <span className="flex items-center gap-3">
