@@ -1,4 +1,4 @@
-import { Banknote, Boxes, Compass, Handshake, ListTodo, UserCheck, Clapperboard, PackageSearch, Send, RefreshCw, Rocket, Settings, Users, type LucideIcon } from "lucide-react";
+import { Banknote, LayoutGrid, Package, Boxes, Compass, Handshake, ListTodo, UserCheck, Clapperboard, PackageSearch, Send, RefreshCw, Rocket, Settings, Users, type LucideIcon } from "lucide-react";
 import type { PermissionKey } from "@/lib/permissions";
 
 export type NavChild = { href: string; label: string; /** The value of ?channel= that makes this child the open one (empty = none). */ channel: string };
@@ -20,6 +20,12 @@ export const NAV: NavGroup[] = [
       { href: "/affiliate/actions", label: "Actions", icon: ListTodo, perm: "creators", perms: ["creators", "execution"] },
       { href: "/affiliate/team", label: "Team", icon: UserCheck, perm: "creators" },
     ],
+  },
+  {
+    label: "Affiliate Portal",
+    section: true,
+    icon: LayoutGrid,
+    items: [{ href: "/portal/products", label: "Product", icon: Package, perm: "creators" }],
   },
   {
     label: "Advertising",

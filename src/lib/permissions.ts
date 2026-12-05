@@ -40,6 +40,7 @@ export const SCREEN_PERMISSION: Record<string, PermissionKey> = {
   "/affiliate/content": "creators",
   "/affiliate/actions": "execution",
   "/affiliate/team": "creators",
+  "/portal/products": "creators",
   "/ads": "ads",
   "/stock": "stock",
   "/profit": "profit",
