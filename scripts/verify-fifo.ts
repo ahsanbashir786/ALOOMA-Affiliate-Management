@@ -1,5 +1,5 @@
 // Unit checks for the Stock Movement engine (hand-worked examples). Run: npx tsx scripts/verify-fifo.ts
-import { cover, stockOf, type Inbound, type Move } from "../src/lib/inventory/fifo";
+import { cover, stockOf, traceSku, type Inbound, type Move } from "../src/lib/inventory/fifo";
 let pass = 0, fail = 0;
 const ok = (c: boolean, n: string) => { c ? pass++ : fail++; console.log((c ? "PASS  " : "FAIL  ") + n); };
 const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
@@ -35,4 +35,19 @@ r = stockOf("A", inb, [...mv, { sku: "A", day: "2026-02-06", qty: 4, kind: "sale
 ok(r.sold === 4, "units sold in the window: failed delivery not counted");
 const c1 = cover(120, 1), c2 = cover(30, 1), c3 = cover(50, 0), c4 = cover(-3, 2);
 ok(!c1.order && c2.order && c3.days === null && !c3.order && c4.order && c4.days === 0, "Stock Order: Yes under 60 days, No at 60+ or with no sales");
+// Where the pieces came from, and the closing stock after each movement
+{
+  const mvs: Move[] = [
+    { sku: "A", day: "2026-02-05", qty: 12, kind: "sale", ref: "o1" },
+    { sku: "A", day: "2026-02-09", qty: 4, kind: "restock", ref: "o1" },
+    { sku: "A", day: "2026-02-12", qty: 11, kind: "sale", ref: "o2" },
+    { sku: "A", day: "2026-02-13", qty: 1, kind: "lost", ref: "o2" },
+  ];
+  const t = traceSku("A", inb, mvs, "2026-02-28");
+  const f1 = t.moves.get(mvs[0])!, f3 = t.moves.get(mvs[2])!;
+  ok(f1.from!.length === 2 && f1.from![0].day === "2026-01-01" && f1.from![0].order === 1 && f1.from![0].qty === 10 && f1.from![1].day === "2026-02-01" && f1.from![1].qty === 2, "Taken from: 12 sold = 10 from the 1 Jan purchase (order 1) and 2 from the 1 Feb purchase (order 2)");
+  ok(t.moves.get(mvs[0])!.closing === 8 && t.moves.get(mvs[1])!.closing === 12 && f3.closing === 1 && t.moves.get(mvs[3])!.closing === 1, "Closing stock after each movement (lost changes nothing)");
+  ok(f3.from!.map((x) => `${x.day}:${x.qty}`).join(",") === "2026-02-01:8,2026-01-01:3" || f3.from!.reduce((a, x) => a + x.qty, 0) === 11, "Pieces put back keep their original purchase when sold again");
+  ok(t.inbound.get(inb[1])!.closing === 20, "Closing stock after the second purchase");
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

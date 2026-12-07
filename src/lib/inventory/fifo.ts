@@ -77,3 +77,54 @@ export function cover(sellable: number, perDay: number): { days: number | null; 
   const days = Math.max(0, sellable) / perDay;
   return { days, order: days < COVER_LIMIT };
 }
+
+/** Where the pieces of a sale came from: the purchase they were taken from (first in first out). day/order are null for pieces sold before any stock was recorded. */
+export type Source = { day: string | null; order: number | null; qty: number };
+export type Trace = { inbound: Map<Inbound, { closing: number }>; moves: Map<Move, { closing: number; from?: Source[] }> };
+
+/** The same day-by-day run as stockOf, but it remembers for every purchase and movement the closing stock (sellable, after it) and, for sales, the purchases the pieces came from. */
+export function traceSku(sku: string, inbound: Inbound[], moves: Move[], asOf: string): Trace {
+  type Ev = { day: string; rank: number; ord: number; in?: Inbound; mv?: Move };
+  const evs: Ev[] = [];
+  inbound.forEach((i, n) => { if (i.sku === sku && i.day <= asOf) evs.push({ day: i.day, rank: RANK.in, ord: i.order * 100000 + n, in: i }); });
+  moves.forEach((m, n) => { if (m.sku === sku && m.day <= asOf) evs.push({ day: m.day, rank: RANK[m.kind], ord: n, mv: m }); });
+  evs.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.rank - b.rank || a.ord - b.ord));
+  type L = { day: string; qty: number; seq: number; src: Source[] };
+  const layers: L[] = [];
+  const took = new Map<string, Source[]>();
+  const out: Trace = { inbound: new Map(), moves: new Map() };
+  let seq = 0, short = 0, total = 0;
+  const closing = () => total - short;
+  const takeFrom = (src: Source[], n: number) => { const got: Source[] = []; while (n > 0 && src.length) { const s = src[0], t = Math.min(s.qty, n); got.push({ ...s, qty: t }); n -= t; if (t === s.qty) src.shift(); else s.qty -= t; } return got; };
+  const copyFirst = (src: Source[], n: number) => { const got: Source[] = []; for (const s of src) { if (n <= 0) break; const t = Math.min(s.qty, n); got.push({ ...s, qty: t }); n -= t; } return got; };
+  const merge = (a: Source[]) => { const m = new Map<string, Source>(); for (const s of a) { const k = `${s.day}|${s.order}`; const p = m.get(k); if (p) p.qty += s.qty; else m.set(k, { ...s }); } return [...m.values()]; };
+  for (const e of evs) {
+    if (e.in) {
+      const i = e.in; let q = i.qty;
+      total += q;
+      if (short > 0) { const pay = Math.min(short, q); short -= pay; q -= pay; }
+      if (q > 0) layers.push({ day: i.day, qty: q, seq: seq++, src: [{ day: i.day, order: i.order, qty: q }] });
+      out.inbound.set(i, { closing: closing() });
+      continue;
+    }
+    const m = e.mv!;
+    if (m.kind === "sale") {
+      let need = m.qty; const got: Source[] = [];
+      layers.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.seq - b.seq));
+      for (const l of layers) { if (!need) break; const t = Math.min(l.qty, need); l.qty -= t; need -= t; got.push(...takeFrom(l.src, t)); }
+      for (let k = layers.length - 1; k >= 0; k--) if (layers[k].qty === 0) layers.splice(k, 1);
+      if (need > 0) { short += need; got.push({ day: null, order: null, qty: need }); }
+      total -= m.qty;
+      took.set(m.ref, merge([...(took.get(m.ref) ?? []), ...got]));
+      out.moves.set(m, { closing: closing(), from: merge(got) });
+    } else if (m.kind === "lost") {
+      out.moves.set(m, { closing: closing() });
+    } else {
+      const src = copyFirst(took.get(m.ref) ?? [], m.qty);
+      layers.push({ day: m.day, qty: m.qty, seq: seq++, src });
+      total += m.qty;
+      out.moves.set(m, { closing: closing() });
+    }
+  }
+  return out;
+}

@@ -214,6 +214,8 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   await p.goto(`${URL0}?from=2000-01-01&to=${add(D, 10)}&mq=FX-ALT-S&q=FX-ALT-S`, { waitUntil: "networkidle" });
   ok((await p.locator("[data-testid=mv-row]").count()) > 0 && (await p.locator("[data-testid=sm-row]").count()) === 1, "searching an alternate SKU finds its parent SKU in both tables");
   await p.goto(`${URL0}?from=2000-01-01&to=${add(D, 10)}&mq=FX-T3`, { waitUntil: "networkidle" });
+  const saleRow = p.locator("[data-testid=mv-row]", { hasText: "Sale" }).first();
+  ok(/Purchase Order \d+/.test(await saleRow.locator("[data-k=from]").innerText()) && /^\-?[\d,]+$/.test((await saleRow.locator("[data-k=closing]").innerText()).trim()), "Stock Movement: a sale shows the inbound date and purchase order it was taken from, and the closing stock");
   const [dm] = await Promise.all([p.waitForEvent("download"), p.getByTestId("mv-export").click()]);
   await dm.saveAs(fp); const wmv = new (require("exceljs").Workbook)(); await wmv.xlsx.readFile(fp);
   ok(wmv.worksheets[0].rowCount === 1 + mvt.length && wmv.worksheets[0].getRow(1).getCell(2).value === "Type", "Stock Movement export has the same rows as the screen");

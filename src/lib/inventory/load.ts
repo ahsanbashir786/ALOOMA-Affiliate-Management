@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { dayKL, addDaysISO, daysBetweenISO } from "@/lib/time";
 import { LIFETIME_FROM } from "@/lib/range";
-import { cover, stockOf, type Inbound, type Move } from "./fifo";
+import { cover, stockOf, traceSku, type Inbound, type Move, type Source } from "./fifo";
 import { expandSku, resolveSku, type Alternates, type Bundles } from "./sku";
 
 /**
@@ -218,7 +218,7 @@ export async function stockReport(from: string | null, to: string, today: string
 const asParent = (q: string, alts?: Alternates) => { const t = q.trim(); if (!t || !alts) return t; const p = resolveSku(t, alts); return p && p !== t.toUpperCase() ? p : t; };
 export const filterRows = (rows: Row[], q0: string, need: boolean, alts?: Alternates) => { const q = asParent(q0, alts); return rows.filter((x) => (!q || x.sku === q.toUpperCase() || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(q.toLowerCase())) && (!need || x.order)); };
 
-export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string };
+export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string; from: Source[]; closing: number };
 const MOVE_LABEL: Record<string, string> = { sale: "Sale", restock: "Cancelled Before Shipping", fd: "Failed Delivery", cr: "Returned", lost: "Lost" };
 
 /** Every stock movement in the selected dates (purchases in, sales out, goods back, lost), newest first. Lifetime = no start date. */
@@ -238,11 +238,19 @@ export async function movementRows(from: string | null, to: string, today: strin
   for (const x of tt) st.set(`tt:${x.id}`, x.status ?? "");
   for (const x of sp) st.set(`sp:${x.id}`, x.status ?? "");
   const out: MoveRow[] = [];
-  for (const i of inbound) if (i.day >= start && i.day <= end) { const n = names.get(i.sku)!; out.push({ day: i.day, type: "Purchase", platform: "Purchase File", order: `Purchase Order ${i.order}`, product: n.product, variation: n.variation, sku: i.sku, qty: i.qty, effect: "In", status: "Received" }); }
-  for (const m of mv.moves) {
-    if (m.day < start || m.day > end) continue;
-    const n = names.get(m.sku) ?? { product: "", variation: "" };
-    out.push({ day: m.day, type: MOVE_LABEL[m.kind], platform: m.ref.startsWith("tt:") ? "TikTok" : "Shopee", order: m.ref.slice(m.ref.indexOf(":") + 1), product: n.product, variation: n.variation, sku: m.sku, qty: m.qty, effect: m.kind === "sale" ? "Out" : m.kind === "lost" ? "–" : "In", status: st.get(m.ref) ?? "" });
+  const inb: Inbound[] = inbound.map((i) => ({ sku: i.sku, day: i.day, qty: i.qty, unit: i.unit, order: i.order }));
+  const skus = new Set<string>([...inb.map((i) => i.sku), ...mv.moves.map((m) => m.sku)]);
+  const inBy = new Map<string, Inbound[]>(), mvBy = new Map<string, Move[]>();
+  for (const i of inb) (inBy.get(i.sku) ?? inBy.set(i.sku, []).get(i.sku)!).push(i);
+  for (const m of mv.moves) (mvBy.get(m.sku) ?? mvBy.set(m.sku, []).get(m.sku)!).push(m);
+  for (const sku of skus) {
+    const tr = traceSku(sku, inBy.get(sku) ?? [], mvBy.get(sku) ?? [], end);
+    const n = names.get(sku) ?? { product: "", variation: "" };
+    for (const i of inBy.get(sku) ?? []) { const t = tr.inbound.get(i); if (t && i.day >= start) out.push({ day: i.day, type: "Purchase", platform: "Purchase File", order: `Purchase Order ${i.order}`, product: n.product, variation: n.variation, sku, qty: i.qty, effect: "In", status: "Received", from: [], closing: t.closing }); }
+    for (const m of mvBy.get(sku) ?? []) {
+      const t = tr.moves.get(m); if (!t || m.day < start) continue;
+      out.push({ day: m.day, type: MOVE_LABEL[m.kind], platform: m.ref.startsWith("tt:") ? "TikTok" : "Shopee", order: m.ref.slice(m.ref.indexOf(":") + 1), product: n.product, variation: n.variation, sku, qty: m.qty, effect: m.kind === "sale" ? "Out" : m.kind === "lost" ? "–" : "In", status: st.get(m.ref) ?? "", from: t.from ?? [], closing: t.closing });
+    }
   }
   return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : a.order < b.order ? -1 : 1));
 }
