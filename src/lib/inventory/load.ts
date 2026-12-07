@@ -114,14 +114,14 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     }
   }
   // Customer returns: only goods that came back.
-  const ttr = await q<{ order_id: string; skus: unknown; at: string }>(sql`
-    select order_id, skus, coalesce(updated_at, created_at) as at from tt_returns
-    where order_id is not null and coalesce(upper(return_type), '') like '%RETURN%' and coalesce(upper(status), '') = 'RETURN_OR_REFUND_REQUEST_COMPLETE'`);
+  const ttr = await q<{ order_id: string; skus: unknown; at: string; st: string }>(sql`
+    select order_id, skus, coalesce(updated_at, created_at) as at, upper(status) as st from tt_returns
+    where order_id is not null and coalesce(upper(return_type), '') like '%RETURN%' and (coalesce(upper(status), '') = 'RETURN_OR_REFUND_REQUEST_COMPLETE' or coalesce(upper(status), '') like '%LOST%')`);
   for (const r of ttr) {
     const ref = `tt:${r.order_id}`; if (failed.has(ref) || !r.at) continue;
     const count = new Map<string, number>();
     for (const l of json(r.skus)) put(count, l.seller_sku, 1);
-    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: "cr", ref });
+    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: r.st.includes("LOST") ? "lost" : "cr", ref });
   }
   const spr = await q<{ return_sn: string; order_sn: string; items: unknown; at: string }>(sql`select return_sn, order_sn, items, coalesce(remote_updated_at, created_at)::text as at from shopee_returns`);
   for (const r of spr) {

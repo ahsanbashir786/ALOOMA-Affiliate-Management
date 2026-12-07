@@ -6,6 +6,8 @@ ok(tt1.outcome === "returned" && tt1.backAt === new Date(1783000000000).toISOStr
 const tt2 = classifyTikTok([{ description: "The seller is preparing your package, and will hand it over to our carrier for shipping.", ms: 1 }, { description: "The shipping carrier is on the way to pick up your package.", ms: 2 }, { description: "Your package delivery was canceled.", ms: 3 }]);
 ok(tt2.outcome === "not_picked", "TikTok: preparing → carrier on the way → delivery canceled = never left (back to stock)");
 ok(classifyTikTok([{ description: "Your package was lost. For paid orders, refunds will be issued.", ms: 5 }]).outcome === "lost", "TikTok: lost parcel does not come back");
+ok(classifyTikTok([{ description: "Package reported missing by the courier", ms: 5 }]).outcome === "lost", "TikTok: missing wording is lost");
+ok(classifyShopeeReturn({ status: "ACCEPTED", logistics_status: "LOGISTICS_LOST", update_time: 5 }).outcome === "lost", "Shopee return: lost parcel is counted lost");
 ok(classifyTikTok([{ description: "Your package has arrived at the delivery hub in Kuala Lumpur.", ms: 5 }, { description: "Your package delivery was canceled.", ms: 6 }]).outcome === "in_progress", "TikTok: a parcel that was moving is not put back until it says returned");
 ok(classifyTikTok([]).outcome === "in_progress", "TikTok: no steps yet = wait");
 const sh1 = classifyShopee("RETURNED", [{ description: "Parcel has been returned to sender", status: "RETURNED", sec: 1783000000 }, { description: "Parcel is in transit", status: "RETURN_INITIATED", sec: 1782000000 }]);

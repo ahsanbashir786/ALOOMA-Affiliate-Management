@@ -7,6 +7,8 @@
 export type Outcome = "returned" | "lost" | "not_picked" | "in_progress" | "none";
 export type Verdict = { outcome: Outcome; backAt: string | null; last: string };
 
+/** Any way a courier says a parcel is gone: lost, missing, cannot be found. */
+const LOST_WORDS = /\blost\b|\bmissing\b|misplaced|unable to (locate|find)|cannot be (found|located)|could not be (found|located)/i;
 const iso = (ms: number | null | undefined) => (ms && Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 
 /** TikTok: the courier's steps of a cancelled order. Words seen on real orders: "Your package has been returned to the seller in …", "Your package was lost …". */
@@ -15,7 +17,7 @@ export function classifyTikTok(steps: { description?: string | null; ms?: number
   const last = (ev[0]?.d ?? "").slice(0, 160);
   const back = ev.find((e) => /returned to (the )?seller/i.test(e.d));
   if (back) return { outcome: "returned", backAt: iso(back.ms), last };
-  if (ev.some((e) => /\b(was|has been|is) lost\b/i.test(e.d))) return { outcome: "lost", backAt: null, last };
+  if (ev.some((e) => LOST_WORDS.test(e.d))) return { outcome: "lost", backAt: null, last };
   // Never left the seller: only these steps ever appeared. Any other step might mean the parcel is out, so it is left "in progress" (nothing comes back yet).
   const before = /preparing your package|on the way to pick up|delivery was cancel+ed|label (was )?created|order (has been )?created/i;
   if (ev.length > 0 && ev.every((e) => before.test(e.d))) return { outcome: "not_picked", backAt: null, last };
@@ -29,7 +31,7 @@ export function classifyShopee(top: string | null | undefined, steps: { descript
   const last = (ev[0]?.d ?? topS).slice(0, 160);
   const back = ev.find((e) => e.st === "RETURNED" || /returned to (the )?(sender|seller)/i.test(e.d));
   if (back || topS === "RETURNED") return { outcome: "returned", backAt: iso(back?.ms ?? ev[0]?.ms), last };
-  if (topS.includes("LOST") || ev.some((e) => e.st.includes("LOST") || /\blost\b/i.test(e.d))) return { outcome: "lost", backAt: null, last };
+  if (topS.includes("LOST") || ev.some((e) => e.st.includes("LOST") || LOST_WORDS.test(e.d))) return { outcome: "lost", backAt: null, last };
   const before = new Set(["ORDER_CREATED", "LOGISTICS_PENDING_ARRANGE", "LOGISTICS_REQUEST_CREATED", "LOGISTICS_READY", ""]);
   if (before.has(topS) && ev.every((e) => before.has(e.st))) return { outcome: "not_picked", backAt: null, last };
   return { outcome: "in_progress", backAt: null, last };
@@ -39,6 +41,7 @@ export function classifyShopee(top: string | null | undefined, steps: { descript
 export function classifyShopeeReturn(r: { status?: string | null; logistics_status?: string | null; reverse_logistics_status?: string | null; update_time?: number | null }): Verdict {
   const st = String(r.status ?? "").toUpperCase(), lg = String(r.reverse_logistics_status || r.logistics_status || "").toUpperCase();
   if (/CANCEL|REJECT/.test(st)) return { outcome: "none", backAt: null, last: st };
+  if (/LOST/.test(lg) || /LOST/.test(st)) return { outcome: "lost", backAt: iso(r.update_time ? r.update_time * 1000 : null), last: lg || st };
   if (lg === "LOGISTICS_DELIVERY_DONE") return { outcome: "returned", backAt: iso(r.update_time ? r.update_time * 1000 : null), last: lg };
   return { outcome: "in_progress", backAt: null, last: lg || st };
 }
