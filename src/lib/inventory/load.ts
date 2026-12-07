@@ -262,16 +262,18 @@ export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
   return t ? rows.filter((x) => x.sku.toLowerCase() === t || `${x.sku} ${x.product} ${x.variation} ${x.order}`.toLowerCase().includes(t)) : rows;
 };
 
-export type TransitOrder = { order: number; file: string | null; skus: number; pieces: number; cost: number; /** chosen by the user ("" when not chosen yet) */ date: string; /** the day it is counted from: the chosen date, or 45 days after the upload when none is chosen */ counted: string };
+export type TransitItem = { sku: string; product: string; variation: string; qty: number; cost: number };
+export type TransitOrder = { items: TransitItem[]; order: number; file: string | null; skus: number; pieces: number; cost: number; /** chosen by the user ("" when not chosen yet) */ date: string; /** the day it is counted from: the chosen date, or 45 days after the upload when none is chosen */ counted: string };
 /** Inventory In Transit: purchases on the way, per order, and per SKU the pieces and the day they are counted from. A date already past counts as today. */
 export async function loadTransit(alts: Alternates, today: string): Promise<{ orders: TransitOrder[]; lines: { sku: string; qty: number; day: string }[] }> {
   const o = await q<{ order_no: number; file_name: string | null; expected: string | null; up: string }>(sql`select order_no, file_name, to_char(expected_date, 'YYYY-MM-DD') as expected, to_char(uploaded_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as up from inv_transit_orders order by order_no`);
-  const l = await q<{ order_no: number; sku: string; qty: number; unit_cost: string }>(sql`select order_no, sku, qty, unit_cost::text from inv_transit order by order_no, id`);
+  const l = await q<{ order_no: number; sku: string; product: string | null; variation: string | null; qty: number; unit_cost: string }>(sql`select order_no, sku, product, variation, qty, unit_cost::text from inv_transit order by order_no, id`);
   const meta = new Map(o.map((x) => [Number(x.order_no), { file: x.file_name, date: x.expected ?? "", counted: x.expected ?? addDaysISO(x.up, 45) }]));
   const orders = new Map<number, TransitOrder>(), lines: { sku: string; qty: number; day: string }[] = [], skus = new Map<number, Set<string>>();
   for (const x of l) {
     const m = meta.get(Number(x.order_no)); if (!m) continue;
-    const t = orders.get(Number(x.order_no)) ?? { order: Number(x.order_no), file: m.file, skus: 0, pieces: 0, cost: 0, date: m.date, counted: m.counted };
+    const t = orders.get(Number(x.order_no)) ?? { items: [], order: Number(x.order_no), file: m.file, skus: 0, pieces: 0, cost: 0, date: m.date, counted: m.counted };
+    t.items.push({ sku: x.sku, product: x.product ?? "", variation: x.variation ?? "", qty: Number(x.qty), cost: Number(x.qty) * Number(x.unit_cost) });
     t.pieces += Number(x.qty); t.cost += Number(x.qty) * Number(x.unit_cost);
     (skus.get(t.order) ?? skus.set(t.order, new Set()).get(t.order)!).add(x.sku);
     orders.set(t.order, t);
@@ -338,7 +340,7 @@ export async function orderPlan(today: string): Promise<OrderPlan> {
   const need = new Map(out.map((x) => [x.sku, x]));
   const all: OrderRow[] = [...formats].map(([sku, f]) => need.get(sku) ?? { sku, product: f.product, variation: [f.size, f.color].filter(Boolean).join(" "), qty: 0, format: f });
   for (const x of out) if (!x.format) all.push(x);
-  return { transit: transit.orders, rows: out, all, uplift, noFormat };
+  return { transit: transit.orders, rows: all.filter((x) => x.qty > 0), all, uplift, noFormat }; // the screen too follows the order of the Inventory Order Format file
 }
 
 export const filterOrder = (rows: OrderRow[], q: string, alts?: Alternates) => {

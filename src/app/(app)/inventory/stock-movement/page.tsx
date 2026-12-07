@@ -6,7 +6,8 @@ import { StatTile } from "@/components/ui/stat-tile";
 import { DatesPicker } from "@/components/ui/range-picker";
 import { Pagination } from "@/components/ui/pagination";
 import { UploadInbound, UploadTransit } from "@/components/inventory/upload-inbound";
-import { TransitDate, TransitRemove } from "@/components/inventory/transit-row-actions";
+import { TransitRemove } from "@/components/inventory/transit-row-actions";
+import { TransitTable } from "@/components/inventory/transit-table";
 import { SkuSearch } from "@/components/inventory/sku-search";
 import { filterMoves, filterOrder, filterRows, loadAlternates, movementRows, orderPlan, orderTotals, stockReport } from "@/lib/inventory/load";
 import { EVENTS, EVENT_SHORT } from "@/lib/inventory/peaks";
@@ -167,21 +168,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
             <CardHeader title="Inventory In Transit" action={<div className="flex flex-wrap items-start justify-end gap-2"><TransitRemove orders={planAll.transit.map((t) => t.order)} readOnly={user.readOnly} /><UploadTransit readOnly={user.readOnly} /></div>} />
             <p className="px-5 pb-3 text-[13px] text-ink-3" data-testid="tr-note">Stock on its way. Choose the expected inbound date of each order; Inventory Order counts it from that day. It leaves this list when the same order number is uploaded in Upload New Inventory.</p>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse" data-testid="tr-table">
-                <thead><tr><Th>Order No</Th><Th align="right">SKUs</Th><Th align="right">Pieces</Th><Th align="right">Cost (RM)</Th><Th>Expected Inbound Date</Th></tr></thead>
-                <tbody>
-                  {planAll.transit.map((t) => (
-                    <tr key={t.order} data-testid="tr-row" data-order={t.order}>
-                      <Td className="font-medium">Order {t.order}</Td>
-                      <Td align="right">{fmtInt(t.skus)}</Td>
-                      <Td align="right" data-k="pcs">{fmtInt(t.pieces)}</Td>
-                      <Td align="right">{fmtRM(t.cost)}</Td>
-                      <Td><div className="flex items-center gap-2"><TransitDate order={t.order} value={t.date} readOnly={user.readOnly} />{!t.date && <span className="text-[12px] text-warn" data-testid="tr-nodate">Not chosen: counted from {fmtDayLabel(t.counted)}</span>}</div></Td>
-                    </tr>
-                  ))}
-                  {!planAll.transit.length && <tr><Td colSpan={5} className="py-8 text-center text-ink-3">Nothing in transit.</Td></tr>}
-                </tbody>
-              </table>
+              <TransitTable rows={planAll.transit.map((t) => ({ order: t.order, skus: t.skus, pieces: t.pieces, cost: t.cost, date: t.date, counted: t.counted, countedLabel: fmtDayLabel(t.counted), items: t.items }))} readOnly={user.readOnly} />
             </div>
           </Card>
           <details className="rounded-xl border border-line bg-surface px-5 py-3 text-[13px] text-ink-2" data-testid="sm-check">
