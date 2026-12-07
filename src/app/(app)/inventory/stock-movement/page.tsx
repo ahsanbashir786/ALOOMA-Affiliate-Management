@@ -85,6 +85,12 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               {c.notYetStocked > 0 && <li className="text-warn">{fmtInt(c.notYetStocked)} pcs were sold before any stock was recorded (shown as zero stock until the next inbound covers them).</li>}
               {c.unknown.length > 0 && <li className="text-warn" data-testid="sm-unknown">SKUs on orders but not in the purchase file ({c.unknown.length}): {c.unknown.map((u) => `${u.sku} (${u.units})`).join(", ")}. If one is the same product written another way, add it with Upload Alternate SKU.</li>}
             </ul>
+            <div className="mt-3 border-t border-line pt-3" data-testid="sm-statuses">
+              <p className="font-medium text-ink">Status Words In Your Orders (what the rules read)</p>
+              {c.statuses.map((g) => (
+                <p key={g.label} className="mt-1.5"><span className="text-ink-3">{g.label}:</span> {g.items.length ? g.items.map((i) => `${i.k} (${fmtInt(i.n)})`).join(" · ") : "none"}</p>
+              ))}
+            </div>
           </details>
         </>
       )}

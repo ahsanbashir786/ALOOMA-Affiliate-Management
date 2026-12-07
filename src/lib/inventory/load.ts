@@ -26,6 +26,8 @@ export type Report = {
     firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null;
     units: { sold: number; cancelledBack: number; failedBack: number; returnedBack: number };
     unknown: { sku: string; units: number }[]; notYetStocked: number;
+    /** The real status words in the synced orders and returns, so the rules can be checked against them. */
+    statuses: { label: string; items: { k: string; n: number }[] }[];
     alternates: number;
     bundles: { sets: number; lines: number; lastUpload: { at: string; name: string | null; sets: number } | null };
   };
@@ -157,6 +159,14 @@ export async function stockReport(from: string | null, to: string, today: string
   }
   for (const r of rows) notYet += r.short;
   const up = (await q<{ at: string; file_name: string | null; row_count: number; skipped: number }>(sql`select uploaded_at::text as at, file_name, row_count, skipped from inv_uploads order by id desc limit 1`))[0];
+  const cnt = async (label: string, s2: ReturnType<typeof sql>) => ({ label, items: (await q<{ k: string | null; n: number }>(s2)).map((x) => ({ k: x.k ?? "(empty)", n: Number(x.n) })) });
+  const statuses = await Promise.all([
+    cnt("TikTok orders: status", sql`select status as k, count(*)::int as n from tt_orders group by 1 order by 2 desc`),
+    cnt("TikTok cancelled orders with a tracking number: parcel status (line status / package status)", sql`select coalesce(l->>'status','-') || ' / ' || coalesce(l->>'package_status','-') as k, count(*)::int as n from tt_orders o, jsonb_array_elements(case when jsonb_typeof(o.lines) = 'array' then o.lines else '[]'::jsonb end) l where upper(o.status) = 'CANCELLED' and coalesce(o.tracking_number, '') <> '' group by 1 order by 2 desc`),
+    cnt("TikTok returns: type / status", sql`select coalesce(return_type,'-') || ' / ' || coalesce(status,'-') as k, count(*)::int as n from tt_returns group by 1 order by 2 desc`),
+    cnt("Shopee orders: status", sql`select status as k, count(*)::int as n from shopee_orders group by 1 order by 2 desc`),
+    cnt("Shopee returns: status", sql`select status as k, count(*)::int as n from shopee_returns group by 1 order by 2 desc`),
+  ]);
   const bu = (await q<{ at: string; file_name: string | null; set_count: number }>(sql`select uploaded_at::text as at, file_name, set_count from inv_bundle_uploads order by id desc limit 1`))[0];
   return {
     asOf, window: win, windowDays, rows, totals: t,
@@ -164,7 +174,7 @@ export async function stockReport(from: string | null, to: string, today: string
       firstInbound: inbound.map((i) => i.day).sort()[0] ?? null, lastInbound: inbound.map((i) => i.day).sort().pop() ?? null, inboundRows: inbound.length, inboundOrders: new Set(inbound.map((i) => i.order)).size,
       lastUpload: up ? { at: up.at, name: up.file_name, rows: up.row_count, skipped: up.skipped } : null,
       firstTikTok: mv.firstTikTok, firstShopee: mv.firstShopee, lastOrderDay: mv.lastOrderDay, units,
-      alternates: alts.size,
+      statuses, alternates: alts.size,
       bundles: { sets: bundles.size, lines: seen.bundleLines, lastUpload: bu ? { at: bu.at, name: bu.file_name, sets: bu.set_count } : null },
       unknown: [...unk].map(([sku, units]) => ({ sku, units })).sort((a, b) => b.units - a.units), notYetStocked: notYet,
     },

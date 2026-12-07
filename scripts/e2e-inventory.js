@@ -163,6 +163,8 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const heads = (await p.locator("[data-testid=sm-table] th").allInnerTexts()).map((x) => x.trim());
   ok(heads.join("|") === "Product|Variation|SKU|Stock|Failed Delivery|Returned|Total Sellable|Unit Price|Total Price|Sales/Day|Coverage Days|Stock Order", "columns are exactly as asked: " + heads.join(" | "));
   ok((await p.getByTestId("sm-check").count()) === 1, "Data Check is on the page");
+  const stx = await p.getByTestId("sm-statuses").textContent();
+  ok(/TikTok orders: status/.test(stx) && /Shopee returns: status/.test(stx) && /CANCELLED \(/.test(stx), "Data Check lists the real status words (" + stx.length + " chars)");
   // 4b. Lifetime, product order, SKU choice, heading, export
   await p.goto(`${URL0}?from=2000-01-01&to=${today}`, { waitUntil: "networkidle" });
   ok(/since the very first order/.test(await p.getByTestId("sm-asof").innerText()) && (await p.locator("button", { hasText: "Lifetime" }).count()) > 0, "calendar: Lifetime is offered and works (Sales/Day since the very first order)");
