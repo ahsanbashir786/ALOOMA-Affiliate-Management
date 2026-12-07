@@ -2434,3 +2434,24 @@ create index if not exists inv_parcels_outcome on inv_parcels (platform, kind, o
 
 -- Shopee orders marked "never left" from the order's parcel list alone are checked again against the courier steps (a voided parcel can also be one that was picked up).
 delete from inv_parcels where platform = 'shopee' and kind = 'failed' and outcome = 'not_picked' and last_step = 'cancelled before the parcel was collected';
+
+-- 0055: Inventory Order Format: per SKU the product group, size, colour, pieces per bag, pieces per CBM and unit price (RMB), used for the Inventory Order export.
+create table if not exists inv_order_format (
+  sku text primary key,
+  product_group text,
+  product text,
+  size text,
+  color text,
+  pcs_per_bag integer,
+  pcs_per_cbm numeric,
+  unit_price numeric,
+  uploaded_at timestamptz not null default now(),
+  uploaded_by uuid references users(id) on delete set null
+);
+create table if not exists inv_order_format_uploads (
+  id bigserial primary key,
+  file_name text,
+  row_count integer not null default 0,
+  uploaded_at timestamptz not null default now(),
+  uploaded_by uuid references users(id) on delete set null
+);

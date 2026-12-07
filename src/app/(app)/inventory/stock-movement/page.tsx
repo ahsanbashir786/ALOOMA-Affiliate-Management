@@ -8,6 +8,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { UploadInbound } from "@/components/inventory/upload-inbound";
 import { SkuSearch } from "@/components/inventory/sku-search";
 import { filterMoves, filterOrder, filterRows, loadAlternates, movementRows, orderPlan, stockReport } from "@/lib/inventory/load";
+import { EVENTS, EVENT_LABEL } from "@/lib/inventory/peaks";
 import { pageOf, sizeFrom } from "@/lib/paging";
 import { addDaysISO, fmtDayLabel, todayKL } from "@/lib/time";
 import { fmtInt, fmtRM } from "@/lib/utils";
@@ -36,7 +37,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
   const msize = sizeFrom(sp, 20, "msize");
   const mg = pageOf(moves, Number(one(sp.mpage)) || 1, msize);
   const iq = (one(sp.iq) ?? "").trim();
-  const plan = await orderPlan(today); // as at today: the calendar does not change it
+  const planAll = await orderPlan(today); const plan = planAll.rows; // as at today: the calendar does not change it
   const ilist = filterOrder(plan, iq, alts);
   const isize = sizeFrom(sp, 20, "isize");
   const ig = pageOf(ilist, Number(one(sp.ipage)) || 1, isize);
@@ -125,7 +126,11 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                 <SkuSearch value={iq} param="iq" testId="io-search" placeholder="Search Or Choose SKU / Product" options={plan.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} keep={{ ...keep, iq: undefined, ipage: undefined }} />
                 <a href={href("/inventory/stock-movement/order-export", { iq: iq || undefined })} data-testid="io-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
-            <p className="px-5 pb-2 text-[13px] text-ink-3" data-testid="io-note">As at today, whatever dates are chosen above. Stock lasting under 60 days is ordered; the order arrives 45 days later and covers the next 60 days after that, following the sales trend of the whole order history.</p>
+            <p className="px-5 pb-2 text-[13px] text-ink-3" data-testid="io-note">As at today, whatever dates are chosen above. A SKU with under 60 days of stock is ordered. The order arrives 45 days later, when 15 days of stock are left, and it covers the next 60 days, so the new stock lasts 75 days. Sales follow the trend of the whole order history, and the peak days coming up are raised by what your own sales showed.{planAll.noFormat > 0 ? ` ${planAll.noFormat} SKU${planAll.noFormat > 1 ? "s are" : " is"} not in the Inventory Order Format yet (Upload Inventory Order Format, top right): their quantity is rounded to 5 pieces and the bag and cost columns of the export are empty.` : ""}</p>
+            <details className="px-5 pb-3 text-[13px] text-ink-2" data-testid="io-peaks">
+              <summary className="cursor-pointer text-ink-3">Peak Days Used</summary>
+              <ul className="mt-2 grid gap-1 sm:grid-cols-2">{EVENTS.map((e) => <li key={e}>{EVENT_LABEL[e]}: <span className="font-medium">{planAll.uplift[e].factor.toFixed(2)}x</span> <span className="text-ink-3">{planAll.uplift[e].measured ? "from your sales" : "default, not seen in your sales yet"}</span></li>)}</ul>
+            </details>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] border-collapse" data-testid="io-table">
                 <thead><tr><Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Quantity</Th></tr></thead>

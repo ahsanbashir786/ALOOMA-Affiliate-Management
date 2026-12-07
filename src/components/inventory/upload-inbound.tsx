@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { Upload, X } from "lucide-react";
-import { uploadAlternates, uploadBundles, uploadInbound, type AltResult, type BundleResult, type UploadResult } from "@/app/actions/inventory";
+import { uploadAlternates, uploadBundles, uploadInbound, uploadOrderFormat, type AltResult, type BundleResult, type FormatResult, type UploadResult } from "@/app/actions/inventory";
 
 const base = "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium disabled:opacity-50";
 
@@ -63,6 +63,11 @@ export function UploadInbound({ readOnly }: { readOnly: boolean }) {
         send={uploadAlternates}
         done={(r) => { const x = r as Extract<AltResult, { ok: true }>; return (<>
           <p className="font-medium text-good">Saved {x.count} alternate SKUs.{x.builtIn ? ` (${x.builtIn} FBS-/SH- ones are already covered.)` : ""}</p>
+          {x.skipped.length > 0 && <p className="text-warn">Skipped {x.skipped.length}: {x.skipped.slice(0, 3).map((k) => `row ${k.row} (${k.why})`).join("; ")}</p>}</>); }} />
+      <Box<FormatResult> id="inv-f" label="Upload Inventory Order Format"
+        send={uploadOrderFormat}
+        done={(r) => { const x = r as Extract<FormatResult, { ok: true }>; return (<>
+          <p className="font-medium text-good">Saved {x.count} SKUs.</p>
           {x.skipped.length > 0 && <p className="text-warn">Skipped {x.skipped.length}: {x.skipped.slice(0, 3).map((k) => `row ${k.row} (${k.why})`).join("; ")}</p>}</>); }} />
     </div>
   );

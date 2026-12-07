@@ -12,7 +12,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
 
 (async () => {
   await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
-  await db`delete from inv_inbound`;
+  await db`delete from inv_inbound`; await db`delete from inv_order_format`;
   const b = await chromium.launch(); const errs = [];
   const p = await (await b.newContext({ viewport: { width: 1500, height: 1000 } })).newPage(); p.on("pageerror", (e) => errs.push(e.message));
   await p.goto(BASE + "/login"); await p.fill("input[name=email]", "owner@test.local"); await p.fill("input[name=password]", "Passw0rd!test");
@@ -240,7 +240,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
     ok((await p.locator("[data-testid=io-row]").count()) === 1, "searching a SKU in Inventory Order shows just that SKU");
     const [di] = await Promise.all([p.waitForEvent("download"), p.getByTestId("io-export").click()]);
     await di.saveAs(fp); const wio = new (require("exceljs").Workbook)(); await wio.xlsx.readFile(fp);
-    ok(wio.worksheets[0].rowCount === 2 && wio.worksheets[0].getRow(1).getCell(4).value === "Quantity" && wio.worksheets[0].getRow(2).getCell(3).value === sk, "Inventory Order export has the same rows as the screen");
+    ok(wio.worksheets[0].getRow(2).getCell(5).value === sk, "Inventory Order export has the same SKU as the screen");
   } else ok(true, "Inventory Order: nothing to order on this test data (checked the layout only)");
   // 5. Paging, filter
   await p.goto(`${URL0}?size=10`, { waitUntil: "networkidle" });
@@ -249,7 +249,38 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   await p.goto(`${URL0}?need=yes&size=all`, { waitUntil: "networkidle" });
   const oks = await p.$$eval("[data-testid=sm-row] [data-k=order]", (x) => x.map((y) => y.innerText.trim()));
   ok(oks.length > 0 && oks.every((v) => v === "Yes") && (await p.locator(`[data-sku="${X}"]`).count()) === 1, `filter Stock Order: Yes shows only Yes rows (${oks.length}), incl. the fast-selling fixture SKU`);
+  // 4d. Inventory Order export and Inventory Order Format (the fast-selling fixture SKU is on the list)
+  {
+    const sk = X, fp = "/tmp/claude-0/export-io.xlsx", wio = new (require("exceljs").Workbook)();
+    for (let k = 1; k <= 20; k++) await tt("FX-IO" + k, "COMPLETED", add(today, -k), add(today, -k), 30, "TRKIO" + k); // 30 a day for 20 days
+    await p.goto(`${URL0}?iq=${encodeURIComponent(sk)}`, { waitUntil: "networkidle" });
+    ok((await p.locator("[data-testid=io-row]").count()) === 1, "the fast-selling fixture SKU is on the Inventory Order list");
+    const [di] = await Promise.all([p.waitForEvent("download"), p.getByTestId("io-export").click()]);
+    await di.saveAs(fp); await wio.xlsx.readFile(fp);
+    const w0 = wio.worksheets[0], hd = w0.getRow(1).values.slice(1).join("|");
+    ok(w0.rowCount === 3 && w0.getRow(2).getCell(5).value === sk && w0.getRow(3).getCell(1).value === "Total", "Inventory Order export has the same rows as the screen, plus a Total line");
+    ok(hd === "Product group|Product|Size|Color|SKU|Quantity|Pcs / Bag|Total Bags|Pcs / CBM|CBM|Unit price (RMB)|Total (RMB)", "export columns: Product group, Product, Size, Color, SKU, Quantity, Pcs / Bag, Total Bags, Pcs / CBM, CBM, Unit price (RMB), Total (RMB)");
+    ok(w0.getRow(2).getCell(7).value == null && w0.getRow(2).getCell(12).value == null, "a SKU that is not in the Inventory Order Format has the bag and cost cells empty");
+    // 4d. Inventory Order Format upload: the SKU gets a bag size, so the quantity becomes whole bags and the cost columns fill
+    const ExcelJS = require("exceljs"), ff = "/tmp/claude-0/fmt.xlsx", mk = async (rows) => { const wf = new ExcelJS.Workbook(), sh = wf.addWorksheet("Order 30"); sh.addRow(["Product group", "Product", "Size", "Color", "SKU", "Pcs / Bag", "Pcs / CBM", "Unit price (RMB)"]); rows.forEach((r) => sh.addRow(r)); await wf.xlsx.writeFile(ff); };
+    await mk([["Group A", "Prod A", "Q", "White", "FBS-" + sk.toLowerCase(), 7, 100, 12.5], ["Group B", "Prod B", "K", "Grey", "FX-BAD", 0, 100, 5], ["Group C", "Prod C", "S", "Blue", "FX-FMT2", 10, 200, 3]]);
+    await p.goto(URL0, { waitUntil: "networkidle" });
+    await p.setInputFiles("[data-testid=inv-f-file]", ff); await p.getByTestId("inv-f-go").click(); await p.getByTestId("inv-f-result").waitFor({ timeout: 30000 });
+    const rf = (await p.getByTestId("inv-f-result").innerText()).replace(/\n/g, " ");
+    const [fr] = await db`select count(*)::int n from inv_order_format where sku in (${sk}, 'FX-FMT2', 'FX-BAD')`;
+    ok(/Saved 2 SKUs/.test(rf) && /Skipped 1/.test(rf) && fr.n === 2, "Inventory Order Format upload: 2 SKUs saved (FBS- ignored), the bad row reported (" + rf + ")");
+    await mk([["Group A", "Prod A", "Q", "White", sk, 7, 100, 14]]);
+    await p.setInputFiles("[data-testid=inv-f-file]", ff); await p.getByTestId("inv-f-go").click(); await p.getByTestId("inv-f-result").waitFor({ timeout: 30000 });
+    const [fr2] = await db`select count(*)::int n, max(unit_price)::float pr from inv_order_format where sku = ${sk}`;
+    ok(fr2.n === 1 && fr2.pr === 14, "uploading the same SKU again replaces it, no doubling");
+    await p.goto(`${URL0}?iq=${encodeURIComponent(sk)}`, { waitUntil: "networkidle" });
+    const q2 = num(await p.locator("[data-testid=io-row]").first().locator("[data-k=qty]").innerText());
+    ok(q2 % 7 === 0, `with a bag of 7 the quantity is whole bags (${q2})`);
+    const [d2] = await Promise.all([p.waitForEvent("download"), p.getByTestId("io-export").click()]);
+    await d2.saveAs(fp); const w2 = new ExcelJS.Workbook(); await w2.xlsx.readFile(fp); const r2 = w2.worksheets[0].getRow(2), v = (c) => { const x = r2.getCell(c).value; return x && typeof x === "object" ? x.result : x; };
+    ok(v(1) === "Group A" && v(6) === q2 && v(7) === 7 && v(8) === q2 / 7 && v(9) === 100 && Math.abs(v(10) - q2 / 100) < 1e-9 && v(11) === 14 && Math.abs(v(12) - q2 * 14) < 1e-9, `export row: bags = qty / 7 (${v(8)}), CBM = qty / 100, total = qty x 14 (${v(12)})`);
+  }
   ok(errs.length === 0, "no page errors" + (errs.length ? " " + errs[0] : ""));
-  await db`delete from inv_parcels where order_id like 'FX%'`; await db`delete from inv_alternates where alt_sku like 'FX-%'`; await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
+  await db`delete from inv_parcels where order_id like 'FX%'`; await db`delete from inv_alternates where alt_sku like 'FX-%'`; await db`delete from inv_order_format`; await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
   console.log(`\n${pass} passed, ${fail} failed`); await b.close(); await db.end(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

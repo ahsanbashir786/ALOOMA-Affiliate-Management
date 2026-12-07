@@ -3,7 +3,8 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { dayKL, addDaysISO, daysBetweenISO } from "@/lib/time";
 import { LIFETIME_FROM } from "@/lib/range";
-import { planSku } from "./order";
+import { planSku, MAX_DAYS } from "./order";
+import { measureUplift, peakFactors, type Uplift } from "./peaks";
 import { cover, stockOf, traceSku, type Inbound, type Move, type Source } from "./fifo";
 import { expandSku, resolveSku, type Alternates, type Bundles } from "./sku";
 
@@ -261,14 +262,22 @@ export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
   return t ? rows.filter((x) => x.sku.toLowerCase() === t || `${x.sku} ${x.product} ${x.variation} ${x.order}`.toLowerCase().includes(t)) : rows;
 };
 
-export type OrderRow = { sku: string; product: string; variation: string; qty: number };
+export type Format = { group: string; product: string; size: string; color: string; bag: number; cbm: number; price: number };
+export async function loadOrderFormat(): Promise<Map<string, Format>> {
+  const r = await q<{ sku: string; product_group: string | null; product: string | null; size: string | null; color: string | null; pcs_per_bag: number; pcs_per_cbm: string; unit_price: string }>(sql`select sku, product_group, product, size, color, pcs_per_bag, pcs_per_cbm, unit_price from inv_order_format`);
+  return new Map(r.map((x) => [x.sku, { group: x.product_group ?? "", product: x.product ?? "", size: x.size ?? "", color: x.color ?? "", bag: Number(x.pcs_per_bag), cbm: Number(x.pcs_per_cbm), price: Number(x.unit_price) }]));
+}
+
+export type OrderRow = { sku: string; product: string; variation: string; qty: number; format: Format | null };
+export type OrderPlan = { rows: OrderRow[]; uplift: Uplift; noFormat: number };
 
 /**
  * Inventory Order: what to order now, as at today (no calendar). Net pieces sold per day over the whole order history (a piece that came back from a
- * cancel, a failed delivery or a return is not demand) feed the forecast in order.ts; stock is the sellable stock today.
+ * cancel, a failed delivery or a return is not demand) feed the forecast in order.ts; stock is the sellable stock today. Peak days (payday, double-digit
+ * days, CNY, Ramadan ...) are raised by what the whole shop's history shows for them; quantities are whole bags when the Inventory Order Format has the SKU.
  */
-export async function orderPlan(today: string): Promise<OrderRow[]> {
-  const [bundles, alts, parcels] = await Promise.all([loadBundles(), loadAlternates(), loadParcels()]);
+export async function orderPlan(today: string): Promise<OrderPlan> {
+  const [bundles, alts, parcels, formats] = await Promise.all([loadBundles(), loadAlternates(), loadParcels(), loadOrderFormat()]);
   const seen = { bundleLines: 0 };
   const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen, parcels)]);
   const tidy = (t: string) => t.replace(/\bwaterproof\b/gi, "Waterproof");
@@ -280,23 +289,30 @@ export async function orderPlan(today: string): Promise<OrderRow[]> {
   for (const m of mv.moves) (mvBy.get(m.sku) ?? mvBy.set(m.sku, []).get(m.sku)!).push(m);
   const days = mv.moves.map((m) => m.day).filter((d) => d <= today).sort();
   const start = days[0] ?? today, n = daysBetweenISO(start, today) + 1;
-  const out: OrderRow[] = [];
-  for (const [sku, list] of inBy) {
-    const moves = mvBy.get(sku) ?? [];
-    // net pieces per sale day: what was sold on an order minus what came back from it
+  // net pieces per sale day for every SKU: what was sold on an order minus what came back from it
+  const series = new Map<string, Float64Array>(), total = new Float64Array(n);
+  for (const sku of inBy.keys()) {
     const sold = new Map<string, { day: string; qty: number }>(), back = new Map<string, number>();
-    for (const m of moves) {
+    for (const m of mvBy.get(sku) ?? []) {
       if (m.day > today) continue;
       if (m.kind === "sale") { const s = sold.get(m.ref); sold.set(m.ref, { day: s ? (s.day < m.day ? s.day : m.day) : m.day, qty: (s?.qty ?? 0) + m.qty }); }
       else if (m.kind === "restock" || m.kind === "fd" || m.kind === "cr") back.set(m.ref, (back.get(m.ref) ?? 0) + m.qty);
     }
-    const series = new Float64Array(n);
-    for (const [ref, s] of sold) { const net = Math.max(0, s.qty - (back.get(ref) ?? 0)); if (net) series[daysBetweenISO(start, s.day)] += net; }
-    const r = stockOf(sku, list, moves, today);
-    const p = planSku(series, r.stock + r.fd + r.cr);
-    if (p.qty > 0) { const nm = names.get(sku)!; out.push({ sku, product: nm.product, variation: nm.variation, qty: p.qty }); }
+    const a = new Float64Array(n);
+    for (const [ref, s] of sold) { const net = Math.max(0, s.qty - (back.get(ref) ?? 0)); if (net) { const i = daysBetweenISO(start, s.day); a[i] += net; total[i] += net; } }
+    series.set(sku, a);
   }
-  return out;
+  const uplift = measureUplift(total, start);
+  const peak = peakFactors(start, n + MAX_DAYS, uplift);
+  const out: OrderRow[] = [];
+  let noFormat = 0;
+  for (const [sku, list] of inBy) {
+    const r = stockOf(sku, list, mvBy.get(sku) ?? [], today);
+    const f = formats.get(sku) ?? null;
+    const p = planSku(series.get(sku)!, r.stock + r.fd + r.cr, peak, f?.bag ?? 5);
+    if (p.qty > 0) { const nm = names.get(sku)!; out.push({ sku, product: nm.product, variation: nm.variation, qty: p.qty, format: f }); if (!f) noFormat++; }
+  }
+  return { rows: out, uplift, noFormat };
 }
 
 export const filterOrder = (rows: OrderRow[], q: string, alts?: Alternates) => {
