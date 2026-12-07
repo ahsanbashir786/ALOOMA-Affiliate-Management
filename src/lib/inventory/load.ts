@@ -28,7 +28,7 @@ export type Report = {
     /** The real status words in the synced orders and returns, so the rules can be checked against them. */
     statuses: { label: string; items: { k: string; n: number }[] }[];
     /** What the platforms said about parcels: failed deliveries (cancelled orders that had a parcel) and customer returns. */
-    parcels: { rows: { label: string; n: number }[]; waitingPieces: number; lastCheck: string | null };
+    parcels: { rows: { label: string; n: number }[]; waitingPieces: number; waitingTop: { sku: string; n: number }[]; lastCheck: string | null };
     alternates: number;
     bundles: { sets: number; lines: number; lastUpload: { at: string; name: string | null; sets: number } | null };
   };
@@ -59,7 +59,7 @@ export async function loadParcels(): Promise<Map<string, Parcel>> {
   return new Map(r.map((x) => [`${x.platform}|${x.order_id}|${x.ref}`, { outcome: x.outcome, backAt: x.back_at }]));
 }
 
-export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bundleLines: number; waiting?: number }, parcels: Map<string, Parcel> = new Map()): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
+export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bundleLines: number; waiting?: number; waitBy?: Map<string, number> }, parcels: Map<string, Parcel> = new Map()): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
   const put = (m: Map<string, number>, raw: unknown, n: number) => { for (const e of expandSku(raw, n, bundles, alts)) { m.set(e.sku, (m.get(e.sku) ?? 0) + e.qty); if (e.bundle) seen.bundleLines++; } };
   const moves: Move[] = [];
   let firstTikTok: string | null = null, firstShopee: string | null = null, lastOrderDay: string | null = null;
@@ -86,7 +86,7 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
           if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
           else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref });
           else if (p?.outcome === "lost") moves.push({ sku, day: back, qty, kind: "lost", ref });
-          else if (!p) seen.waiting = (seen.waiting ?? 0) + qty;
+          else if (!p || p.outcome === "in_progress") { seen.waiting = (seen.waiting ?? 0) + qty; if (seen.waitBy) seen.waitBy.set(sku, (seen.waitBy.get(sku) ?? 0) + qty); }
         }
       }
     }
@@ -110,7 +110,7 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
         if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
         else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref });
         else if (p?.outcome === "lost") moves.push({ sku, day: back, qty, kind: "lost", ref });
-        else if (!p) seen.waiting = (seen.waiting ?? 0) + qty;
+        else if (!p || p.outcome === "in_progress") { seen.waiting = (seen.waiting ?? 0) + qty; if (seen.waitBy) seen.waitBy.set(sku, (seen.waitBy.get(sku) ?? 0) + qty); }
       }
     }
   }
@@ -145,7 +145,7 @@ export async function loadInbound(alts?: Alternates) {
 
 export async function stockReport(from: string | null, to: string, today: string): Promise<Report> {
   const [bundles, alts, parcels] = await Promise.all([loadBundles(), loadAlternates(), loadParcels()]);
-  const seen: { bundleLines: number; waiting?: number } = { bundleLines: 0 };
+  const seen: { bundleLines: number; waiting?: number; waitBy?: Map<string, number> } = { bundleLines: 0, waitBy: new Map() };
   const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen, parcels)]);
   const asOf = to > today ? today : to;
   // Lifetime = from the very first order up to the end date.
@@ -201,7 +201,7 @@ export async function stockReport(from: string | null, to: string, today: string
       firstInbound: inbound.map((i) => i.day).sort()[0] ?? null, lastInbound: inbound.map((i) => i.day).sort().pop() ?? null, inboundRows: inbound.length, inboundOrders: new Set(inbound.map((i) => i.order)).size,
       lastUpload: up ? { at: up.at, name: up.file_name, rows: up.row_count, skipped: up.skipped } : null,
       firstTikTok: mv.firstTikTok, firstShopee: mv.firstShopee, lastOrderDay: mv.lastOrderDay, units,
-      parcels: { rows: pr.map((x) => ({ label: `${x.platform === "tiktok" ? "TikTok" : "Shopee"} ${x.kind === "failed" ? "failed delivery" : "customer return"}: ${OUT[x.outcome] ?? x.outcome}`, n: Number(x.n) })), waitingPieces: seen.waiting ?? 0, lastCheck: lastP },
+      parcels: { rows: pr.map((x) => ({ label: `${x.platform === "tiktok" ? "TikTok" : "Shopee"} ${x.kind === "failed" ? "failed delivery" : "customer return"}: ${OUT[x.outcome] ?? x.outcome}`, n: Number(x.n) })), waitingPieces: seen.waiting ?? 0, waitingTop: [...(seen.waitBy ?? [])].map(([sku, n]) => ({ sku, n })).sort((a, b) => b.n - a.n).slice(0, 8), lastCheck: lastP },
       statuses, alternates: alts.size,
       bundles: { sets: bundles.size, lines: seen.bundleLines, lastUpload: bu ? { at: bu.at, name: bu.file_name, sets: bu.set_count } : null },
       unknown: [...unk].map(([sku, units]) => ({ sku, units })).sort((a, b) => b.units - a.units), notYetStocked: notYet,

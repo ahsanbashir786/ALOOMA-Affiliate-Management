@@ -34,7 +34,7 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
         where upper(o.status) = 'CANCELLED' and coalesce(o.tracking_number, '') <> '' and (p.order_id is null or (p.outcome = 'in_progress' and p.checked_at < now() - interval '3 hours'))
         order by (p.order_id is null) desc, o.updated_at desc limit 600`)).map((x) => x.order_id);
       let i = 0;
-      await Promise.all([0, 1].map(async () => {
+      await Promise.all([0, 1, 2].map(async () => {
         while (room() && i < cand.length) {
           const id = cand[i++];
           try {
@@ -53,7 +53,7 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
         where upper(o.status) in ('CANCELLED', 'IN_CANCEL') and (p.order_id is null or (p.outcome = 'in_progress' and p.checked_at < now() - interval '3 hours'))
         order by (p.order_id is null) desc, o.remote_updated_at desc limit 600`)).map((x) => x.order_sn);
       let i = 0;
-      await Promise.all([0, 1].map(async () => {
+      await Promise.all([0, 1, 2].map(async () => {
         while (room() && i < cand.length) {
           const sn = cand[i++];
           try {
@@ -75,7 +75,7 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
         where upper(o.status) in ('SHIPPED', 'TO_CONFIRM_RECEIVE', 'COMPLETED') and p.order_id is null and o.created_at < now() - interval '5 days'
         order by o.created_at desc limit 400`)).map((x) => x.order_sn);
       let j = 0;
-      await Promise.all([0, 1].map(async () => {
+      await Promise.all([0, 1, 2].map(async () => {
         while (room() && j < open.length) {
           const sn = open[j++];
           try {
@@ -97,7 +97,7 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
         where upper(coalesce(r.status, '')) not in ('CANCELLED', 'REJECTED') and (p.order_id is null or (p.outcome = 'in_progress' and p.checked_at < now() - interval '3 hours'))
         order by (p.order_id is null) desc, r.remote_updated_at desc nulls last limit 600`));
       let k = 0;
-      await Promise.all([0, 1].map(async () => {
+      await Promise.all([0, 1, 2].map(async () => {
         while (room() && k < rc.length) {
           const x = rc[k++];
           try {

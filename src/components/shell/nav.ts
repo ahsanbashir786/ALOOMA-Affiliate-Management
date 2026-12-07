@@ -28,10 +28,10 @@ export const NAV: NavGroup[] = [
     items: [{ href: "/portal/products", label: "Product", icon: Package, perm: "creators" }],
   },
   {
-    label: "Stock Audit And PNL",
+    label: "Stock Analysis & PNL",
     section: true,
     icon: Warehouse,
-    items: [{ href: "/inventory/stock-movement", label: "Stock Movement", icon: Boxes, perm: "stock" }],
+    items: [{ href: "/inventory/stock-movement", label: "Stock Audit", icon: Boxes, perm: "stock" }],
   },
   {
     label: "Advertising",

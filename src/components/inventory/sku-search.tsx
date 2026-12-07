@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import { href } from "@/lib/url";
 
 /** Type to search (Enter), or open the list and pick a SKU: picking one shows just that SKU. */
@@ -32,6 +32,7 @@ export function SkuSearch({ q, from, to, need, options }: { q: string; from?: st
           </ul>
         )}
       </div>
+      <button type="submit" aria-label="Search" data-testid="sm-search-go" className="inline-flex size-9 items-center justify-center rounded-lg border border-line-strong text-ink-2 hover:bg-surface-2"><Search className="size-4" /></button>
       {q && <button type="button" onClick={() => { setV(""); go(""); }} className="text-[12px] text-ink-3 hover:text-ink">Clear</button>}
     </form>
   );

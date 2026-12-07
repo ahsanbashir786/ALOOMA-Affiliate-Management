@@ -14,13 +14,13 @@ import { addDaysISO, fmtDayLabel, todayKL } from "@/lib/time";
 import { fmtInt, fmtRM } from "@/lib/utils";
 import { href, one, type SP } from "@/lib/url";
 
-export const metadata: Metadata = { title: "Stock Movement" };
+export const metadata: Metadata = { title: "Stock Audit" };
 export const dynamic = "force-dynamic";
 
 const dec = (n: number) => n.toLocaleString("en-MY", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 
 export default async function StockMovementPage({ searchParams }: PageProps<"/inventory/stock-movement">) {
-  const { user, denied } = await gate("stock", "Stock Movement");
+  const { user, denied } = await gate("stock", "Stock Audit");
   if (denied) return denied;
   const sp = (await searchParams) as SP;
   const today = todayKL();
@@ -36,11 +36,12 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Stock Movement" actions={<div className="flex flex-wrap items-start justify-end gap-2 xl:flex-nowrap"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} emptyKey="30d" emptyLabel="Last 30 days" presets={["lifetime", "today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
+      <PageHeader title="Stock Audit" actions={<div className="flex flex-wrap items-start justify-end gap-2 xl:flex-nowrap"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} emptyKey="30d" emptyLabel="Last 30 days" presets={["lifetime", "today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
       {c.inboundRows === 0 ? (
         <Card><EmptyState title="No Purchases Yet" description="Upload the purchase Excel (Upload Purchases, top right) to see stock." /></Card>
       ) : (
         <>
+          {c.parcels.waitingPieces > 0 && <p className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[13px] text-ink-2" data-testid="sm-wait-note"><span className="font-medium text-warn">Stock can look low for now:</span> {fmtInt(c.parcels.waitingPieces)} pcs of cancelled or failed orders are still waiting for TikTok / Shopee to say if they came back. They stay out of stock until the platform says so. Open Data Check and press Update Return Status Now until this line goes away.</p>}
           <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Lost = lost on the way back; it is not in the totals. Sales/Day = average of the last {r.windowDays} days up to then{from <= "2000-01-01" ? " (since the very first order)" : ""}.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <StatTile icon={Boxes} label="Total Sellable Stock" testId="sm-t-sellable" value={fmtInt(t.sellable)} note={`FD ${fmtInt(t.fd)} · CR ${fmtInt(t.cr)} · Lost ${fmtInt(t.lost)}`} />
@@ -90,7 +91,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               <p className="font-medium text-ink">Failed Delivery And Returned: What The Platforms Say</p>
               <p className="mt-1">A failed delivery comes back only when TikTok says &ldquo;returned to the seller&rdquo; or Shopee says RETURNED. A customer return comes back only when the return is completed (TikTok) or its parcel is delivered (Shopee).{c.parcels.lastCheck ? ` Last asked: ${new Date(c.parcels.lastCheck).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.` : " Not asked yet."}</p>
               {c.parcels.rows.length > 0 && <ul className="mt-1.5 grid gap-x-6 sm:grid-cols-2">{c.parcels.rows.map((x) => <li key={x.label}>{x.label}: <span className="font-medium text-ink">{fmtInt(x.n)}</span></li>)}</ul>}
-              {c.parcels.waitingPieces > 0 && <p className="mt-1.5 text-warn" data-testid="sm-waiting">{fmtInt(c.parcels.waitingPieces)} pcs of cancelled orders are waiting to be checked with the platform (nothing is put back for them yet).</p>}
+              {c.parcels.waitingPieces > 0 && <p className="mt-1.5 text-warn" data-testid="sm-waiting">{fmtInt(c.parcels.waitingPieces)} pcs of cancelled orders are waiting for the platform (nothing is put back for them yet).{c.parcels.waitingTop.length > 0 && <> Most waiting: {c.parcels.waitingTop.map((w) => `${w.sku} (${fmtInt(w.n)})`).join(", ")}.</>}</p>}
               {!user.readOnly && <UpdateParcels />}
             </div>
             <div className="mt-3 border-t border-line pt-3" data-testid="sm-statuses">
