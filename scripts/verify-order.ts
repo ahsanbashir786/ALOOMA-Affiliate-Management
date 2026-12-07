@@ -9,7 +9,7 @@ const flat = (n: number, v: number) => Array.from({ length: n }, () => v);
 // 10 a day for 200 days (today = last index)
 let p = planSku(flat(200, 10), 300);
 ok(p.runOutDays !== null && Math.abs(p.runOutDays - 30) < 0.5, `300 on the shelf at 10 a day lasts 30 days (${p.runOutDays})`);
-ok(p.qty === 900, `order = 120 days x 10 - 300 = 900 (${p.qty})`);
+ok(p.qty === 750, `30 days of stock runs out before the order arrives: order the 75 days after arrival = 750 (${p.qty})`);
 p = planSku(flat(200, 10), 700);
 ok(p.qty === 0 && (p.runOutDays ?? 0) >= 60, "700 lasts 70 days: not yet");
 p = planSku(flat(200, 10), 600);
@@ -22,7 +22,7 @@ ok(p.qty === 0, "no sales: nothing to order");
 p = planSku(flat(5, 4).concat([0]), 1);
 ok(p.qty === 0, "a SKU only a few days old is not judged");
 p = planSku(flat(200, 10), 0);
-ok(p.qty === 1200, `no stock: the whole 120 days (${p.qty})`);
+ok(p.qty === 750, `no stock: the 75 days after arrival (${p.qty})`);
 // rising demand: last 28 days 20 a day, before that 10
 const rising = flat(172, 10).concat(flat(28, 20));
 const a = planSku(rising, 300), b = planSku(flat(200, 10), 300);
@@ -43,9 +43,11 @@ ok(seenPeak.qty === calm.qty, `a peak already in the history is not taken as the
 p = planSku(flat(200, 3), 100);
 ok(p.qty % 5 === 0, `quantities are rounded up to 5 (${p.qty})`);
 p = planSku(flat(200, 10), 300, null, 80);
-ok(p.qty === 960 && p.qty % 80 === 0, `a bag of 80: 900 needed becomes 12 bags = 960 (${p.qty})`);
+ok(p.qty === 800 && p.qty % 80 === 0, `a bag of 80: 750 needed becomes 10 bags = 800 (${p.qty})`);
 p = planSku(flat(200, 10), 300, null, 100);
-ok(p.qty === 900, `a bag of 100: 900 = 9 bags exactly, nothing added (${p.qty})`);
+ok(p.qty === 800, `a bag of 100: 750 needed becomes 8 bags = 800 (${p.qty})`);
+p = planSku(flat(200, 10), 500, null, 50);
+ok(p.qty === 700 && 500 - 450 + p.qty === 750, `50 days of stock: 5 days left on arrival + 70 ordered = 75 days (${p.qty})`);
 
 // the calendar
 const has = (d: string, e: string) => (eventsOn(d) as string[]).includes(e);

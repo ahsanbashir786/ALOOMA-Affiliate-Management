@@ -1,7 +1,7 @@
 // Inventory Order: how many to order now for each SKU. Pure (no database).
 //  - Stock is ordered when it lasts fewer than COVER_LIMIT (60) days. The order arrives LEAD_DAYS (45) later, so by then 15 days of stock are left;
 //    the order is the 60 days after that, so the new stock total is 15 + 60 = 75 days.
-//    Quantity = all the demand of the next 120 days (45 + 75) minus what is on the shelf now, rounded up to whole bags (or to 5 pieces when the bag size is not known).
+//    Quantity = the sales of the 75 days after arrival minus what will still be on the shelf then (nothing if it runs out first), rounded up to whole bags (or to 5 pieces when the bag size is not known).
 //  - Demand: net pieces sold per day over the whole order history (cancelled and returned pieces are not demand). The normal level is 60% of the last 28 days
 //    plus 40% of the last 91 days, taken without peak-day extras; the latest trend (last 28 days against the 28 before, softened and limited) moves it;
 //    then each coming peak day (payday, mid month, double-digit days, CNY, Ramadan, Raya, Christmas, Deepavali) is raised by the uplift the shop's own history showed.
@@ -36,16 +36,18 @@ export function planSku(series: ArrayLike<number>, sellable: number, peak?: Arra
   const today = n - 1;
   const rate = (d: number) => base * tf * pk(today + d);
   const have = Math.max(0, sellable);
-  let cum = 0, runOut: number | null = null, demand = 0;
+  let cum = 0, runOut: number | null = null, demand = 0, atArrival = 0;
   for (let d = 0; d < MAX_DAYS; d++) {
     const r = rate(d);
     if (runOut === null && cum + r >= have) runOut = r > 0 ? d + (have - cum) / r : d;
     cum += r;
+    if (d + 1 === LEAD_DAYS) atArrival = cum;
     if (d + 1 === HORIZON) demand = cum;
   }
   const days = runOut === null ? MAX_DAYS : runOut;
   if (days >= COVER_LIMIT) return { qty: 0, runOutDays: days, demand };
-  const need = Math.max(0, demand - have);
+  // What is left on the shelf when the order arrives (nothing if it runs out first), and the new stock must make that 75 days: the sales of the 75 days after arrival, minus what is left.
+  const need = Math.max(0, demand - atArrival - Math.max(0, have - atArrival));
   const step = pack > 0 ? pack : 5;
   return { qty: need > 1e-9 ? Math.ceil(need / step - 1e-9) * step : 0, runOutDays: days, demand };
 }
