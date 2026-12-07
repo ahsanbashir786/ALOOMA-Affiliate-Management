@@ -43,7 +43,7 @@ export async function tiktokParcelCheck(ids: string[] = []): Promise<Step[]> {
     await scan(steps, "Failed delivery scan: the courier's newest step on recent cancelled orders that had a tracking number", cand, async (o) => {
       const r = await callApi<{ tracking?: { description?: string; update_time_millisecond?: number }[] }>(`/fulfillment/202309/orders/${o}/tracking`, { method: "GET" });
       const ev = [...(r.tracking ?? [])].sort((a, b) => Number(b.update_time_millisecond ?? 0) - Number(a.update_time_millisecond ?? 0));
-      return [`newest step=${gist(ev[0]?.description ?? "(no steps)")}`, `any step says returned=${ev.some((e) => /return/i.test(e.description ?? "")) ? "yes" : "no"}`];
+      return [`newest step=${gist(ev[0]?.description ?? "(no steps)")}`, `any step says returned=${ev.some((e) => /return/i.test(e.description ?? "")) ? "yes" : "no"}`, ...[...new Set(ev.map((e) => gist(e.description ?? "")))].map((g) => `every step seen=${g}`)];
     });
   }
   let pkgs: string[] = [];
@@ -55,7 +55,7 @@ export async function tiktokParcelCheck(ids: string[] = []): Promise<Step[]> {
   for (const p of pkgs.slice(0, 2)) await step(steps, "Failed delivery: package detail", () => callApi(`/fulfillment/202309/packages/${p}`, { method: "GET" }));
   for (const o of failed.slice(0, 3)) await step(steps, "Failed delivery: tracking steps of the courier", () => callApi(`/fulfillment/202309/orders/${o}/tracking`, { method: "GET" }));
   const retOrders = ids.length ? ids : (await q<{ order_id: string }>(sql`select order_id from tt_returns where order_id is not null and upper(coalesce(return_type, '')) like '%RETURN%' order by updated_at desc limit 6`)).map((x) => x.order_id);
-  await step(steps, ids.length || retOrders.length ? "Returns of these orders: with parcel (type, status, return parcel)" : "Customer returns: return list (type, status, return parcel)", async () => (await callApi<{ return_orders?: unknown[]; returns?: unknown[] }>("/return_refund/202309/returns/search", { method: "POST", query: { page_size: "10" }, body: retOrders.length ? { order_ids: retOrders } : {} })));
+  await step(steps, ids.length || retOrders.length ? "Returns of these orders: with parcel (type, status, return parcel)" : "Customer returns: return list (type, status, return parcel)", async () => { const r = await callApi<{ return_orders?: unknown[]; returns?: unknown[] }>("/return_refund/202309/returns/search", { method: "POST", query: { page_size: "10" }, body: retOrders.length ? { order_ids: retOrders } : {} }); return r.return_orders ?? r.returns ?? []; });
   if (rets[0]) await step(steps, "Customer returns: records of one return", () => callApi(`/return_refund/202309/returns/${rets[0]}/records`, { method: "GET" }));
   return steps;
 }
