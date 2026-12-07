@@ -22,9 +22,9 @@ async function step(steps: Step[], name: string, fn: () => Promise<unknown>) {
   catch (e) { steps.push({ name, ok: false, message: text(e), fields: [], words: [], last: null }); }
 }
 
-export async function tiktokParcelCheck(): Promise<Step[]> {
+export async function tiktokParcelCheck(ids: string[] = []): Promise<Step[]> {
   const steps: Step[] = [];
-  const failed = (await q<{ order_id: string }>(sql`select order_id from tt_orders where upper(status) = 'CANCELLED' and coalesce(tracking_number, '') <> '' order by updated_at desc limit 6`)).map((x) => x.order_id);
+  const failed = ids.length ? ids : (await q<{ order_id: string }>(sql`select order_id from tt_orders where upper(status) = 'CANCELLED' and coalesce(tracking_number, '') <> '' order by updated_at desc limit 6`)).map((x) => x.order_id);
   const rets = (await q<{ return_id: string }>(sql`select return_id from tt_returns where return_id is not null order by updated_at desc limit 5`)).map((x) => x.return_id);
   let pkgs: string[] = [];
   await step(steps, "Failed delivery: order detail (order status, parcel status of each item)", async () => {
@@ -33,19 +33,19 @@ export async function tiktokParcelCheck(): Promise<Step[]> {
     return r.orders ?? [];
   });
   for (const p of pkgs.slice(0, 2)) await step(steps, "Failed delivery: package detail", () => callApi(`/fulfillment/202309/packages/${p}`, { method: "GET" }));
-  if (failed[0]) await step(steps, "Failed delivery: tracking steps of the courier", () => callApi(`/fulfillment/202309/orders/${failed[0]}/tracking`, { method: "GET" }));
-  await step(steps, "Customer returns: return list (type, status, return parcel)", async () => (await callApi<{ return_orders?: unknown[]; returns?: unknown[] }>("/return_refund/202309/returns/search", { method: "POST", query: { page_size: "10" }, body: {} })));
+  for (const o of failed.slice(0, 3)) await step(steps, "Failed delivery: tracking steps of the courier", () => callApi(`/fulfillment/202309/orders/${o}/tracking`, { method: "GET" }));
+  await step(steps, ids.length ? "Returns of the order IDs you typed (type, status, return parcel)" : "Customer returns: return list (type, status, return parcel)", async () => (await callApi<{ return_orders?: unknown[]; returns?: unknown[] }>("/return_refund/202309/returns/search", { method: "POST", query: { page_size: "10" }, body: ids.length ? { order_ids: ids } : {} })));
   if (rets[0]) await step(steps, "Customer returns: records of one return", () => callApi(`/return_refund/202309/returns/${rets[0]}/records`, { method: "GET" }));
   return steps;
 }
 
-export async function shopeeParcelCheck(): Promise<Step[]> {
+export async function shopeeParcelCheck(ids: string[] = []): Promise<Step[]> {
   const steps: Step[] = [];
   const now = Math.floor(Date.now() / 1000);
-  const failed = (await q<{ order_sn: string }>(sql`select order_sn from shopee_orders where upper(status) in ('CANCELLED', 'IN_CANCEL') order by remote_updated_at desc limit 5`)).map((x) => x.order_sn);
+  const failed = ids.length ? ids : (await q<{ order_sn: string }>(sql`select order_sn from shopee_orders where upper(status) in ('CANCELLED', 'IN_CANCEL') order by remote_updated_at desc limit 5`)).map((x) => x.order_sn);
   let rsn: string | null = null;
   await step(steps, "Failed delivery: order detail (order status, parcel status)", () => shopeeCall("/api/v2/order/get_order_detail", { query: { order_sn_list: failed.join(","), response_optional_fields: "cancel_reason,package_list" } }));
-  if (failed[0]) await step(steps, "Failed delivery: tracking steps of the courier", () => shopeeCall("/api/v2/logistics/get_tracking_info", { query: { order_sn: failed[0] } }));
+  for (const o of failed.slice(0, 3)) await step(steps, "Failed delivery: tracking steps of the courier", () => shopeeCall("/api/v2/logistics/get_tracking_info", { query: { order_sn: o } }));
   await step(steps, "Returns and failed deliveries: return list (status, reason, return parcel)", async () => {
     const r = await shopeeCall<{ return?: { return_sn?: string }[] }>("/api/v2/returns/get_return_list", { query: { update_time_from: now - 14 * 86400, update_time_to: now, page_size: 30, page_no: 0 } });
     rsn = r.return?.[0]?.return_sn ?? null; return r.return ?? [];

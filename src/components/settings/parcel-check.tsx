@@ -7,10 +7,11 @@ type Step = { name: string; ok: boolean; message: string; fields: string[]; word
 
 /** Asks the platform, for a few real cases, what it says about failed deliveries, returns and parcel status. Read-only, nothing saved. */
 export function ParcelCheck({ src, label }: { src: "tiktok" | "shopee"; label: string }) {
+  const [ids, setIds] = useState("");
   const [steps, setSteps] = useState<Step[] | null>(null), [err, setErr] = useState<string | null>(null), [pending, start] = useTransition();
   const run = () => start(async () => {
     setErr(null); setSteps(null);
-    const r = await fetch(`/api/parcel-check?src=${src}`, { method: "POST" });
+    const r = await fetch(`/api/parcel-check?src=${src}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) });
     const j = (await r.json().catch(() => null)) as { steps?: Step[]; error?: string } | null;
     if (!r.ok || !j?.steps) setErr(j?.error ?? "The check could not run."); else setSteps(j.steps);
   });
@@ -22,6 +23,7 @@ export function ParcelCheck({ src, label }: { src: "tiktok" | "shopee"; label: s
         </button>
         <p className="text-[13px] text-ink-3">Asks {label} about a few real cases. Only looks, saves nothing, shows no customer details.</p>
       </div>
+      <input value={ids} onChange={(e) => setIds(e.target.value)} placeholder="Optional: type up to 5 order IDs of failed deliveries or returns to test those exact orders" data-testid={`parcel-${src}-ids`} className="h-10 w-full max-w-2xl rounded-lg border border-line-strong bg-surface px-3 text-[13px]" />
       {err && <p role="alert" className="rounded-lg bg-critical-soft px-3.5 py-2.5 text-[13.5px] text-critical">{err}</p>}
       {steps && (
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line text-[13px]" data-testid={`parcel-${src}-steps`}>
