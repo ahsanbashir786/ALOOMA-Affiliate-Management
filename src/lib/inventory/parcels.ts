@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { callApi, connectionInfo } from "@/lib/tiktok/client";
 import { ShopeeApiError, shopeeCall, shopeeConnectionInfo } from "@/lib/shopee/client";
-import { classifyShopee, classifyShopeeReturn, classifyTikTok, spBeforeShip, ttBeforeShip, type Verdict } from "./parcel-rules";
+import { classifyShopee, classifyShopeeReturn, mergeVerdicts, classifyTikTok, spBeforeShip, ttBeforeShip, type Verdict } from "./parcel-rules";
 
 /**
  * Asks TikTok and Shopee what really happened to the parcel of each cancelled order, and to each Shopee customer return, and keeps the answer (inv_parcels).
@@ -18,6 +18,24 @@ async function save(platform: string, order: string, ref: string, kind: "failed"
   await db.execute(sql`insert into inv_parcels (platform, order_id, ref, kind, outcome, back_at, last_step, checked_at)
     values (${platform}, ${order}, ${ref}, ${kind}, ${v.outcome}, ${v.backAt}::text::timestamptz, ${v.last.slice(0, 200)}, now())
     on conflict (platform, order_id, ref) do update set outcome = excluded.outcome, back_at = excluded.back_at, last_step = excluded.last_step, checked_at = now()`);
+}
+
+type Track = { logistics_status?: string; tracking_info?: { description?: string; update_time?: number; logistics_status?: string }[] };
+const steps = (r: Track) => (r.tracking_info ?? []).map((t) => ({ description: t.description, status: t.logistics_status, sec: t.update_time }));
+
+/** The courier's answer for one Shopee order. A split order (several parcels) must be asked per package number: each parcel is read and the answers are merged into one. */
+async function shopeeVerdict(sn: string): Promise<Verdict> {
+  try {
+    const r = await shopeeCall<Track>("/api/v2/logistics/get_tracking_info", { query: { order_sn: sn } });
+    return classifyShopee(r.logistics_status, steps(r));
+  } catch (e) {
+    if (!(e instanceof ShopeeApiError) || !/package_number/i.test(e.message)) throw e;
+    const d = await shopeeCall<{ order_list?: { package_list?: { package_number?: string }[] }[] }>("/api/v2/order/get_order_detail", { query: { order_sn_list: sn, response_optional_fields: "package_list" } });
+    const pk = [...new Set((d.order_list?.[0]?.package_list ?? []).map((x) => x.package_number).filter((x): x is string => !!x))];
+    const vs: Verdict[] = [];
+    for (const n of pk) { const r = await shopeeCall<Track>("/api/v2/logistics/get_tracking_info", { query: { order_sn: sn, package_number: n } }); vs.push(classifyShopee(r.logistics_status, steps(r))); await pause(150); }
+    return mergeVerdicts(vs);
+  }
 }
 
 export type RefreshResult = { tiktok: number; shopee: number; left: number; note: string | null };
@@ -80,8 +98,7 @@ export async function refreshParcels(budgetMs = 45_000, only?: "tiktok" | "shope
         while (room() && i < cand.length) {
           const sn = cand[i++];
           try {
-            const r = await shopeeCall<{ logistics_status?: string; tracking_info?: { description?: string; update_time?: number; logistics_status?: string }[] }>("/api/v2/logistics/get_tracking_info", { query: { order_sn: sn } });
-            await save("shopee", sn, "", "failed", classifyShopee(r.logistics_status, (r.tracking_info ?? []).map((t) => ({ description: t.description, status: t.logistics_status, sec: t.update_time }))));
+            await save("shopee", sn, "", "failed", await shopeeVerdict(sn));
             out.shopee++;
           } catch (e) {
             // "The order is not exist": no parcel was ever created, so it never left.
@@ -102,8 +119,7 @@ export async function refreshParcels(budgetMs = 45_000, only?: "tiktok" | "shope
         while (room() && j < open.length) {
           const sn = open[j++];
           try {
-            const r = await shopeeCall<{ logistics_status?: string; tracking_info?: { description?: string; update_time?: number; logistics_status?: string }[] }>("/api/v2/logistics/get_tracking_info", { query: { order_sn: sn } });
-            const v = classifyShopee(r.logistics_status, (r.tracking_info ?? []).map((t) => ({ description: t.description, status: t.logistics_status, sec: t.update_time })));
+            const v = await shopeeVerdict(sn);
             await save("shopee", sn, "", "failed", v.outcome === "lost" ? v : { outcome: "none", backAt: null, last: v.last });
             out.shopee++;
           } catch (e) {

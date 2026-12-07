@@ -55,3 +55,15 @@ export function spBeforeShip(o: { package_list?: { logistics_status?: string }[]
   const pk = Array.isArray(o.package_list) ? o.package_list : [];
   return pk.every((p) => SHOPEE_BEFORE.has(String(p.logistics_status ?? "").toUpperCase()));
 }
+
+/** An order split into several parcels: one answer for the order. Still moving if any parcel is; lost if any is lost; back when every parcel is back or never left. */
+export function mergeVerdicts(vs: Verdict[]): Verdict {
+  if (!vs.length) return { outcome: "in_progress", backAt: null, last: "no parcel listed yet" };
+  const last = vs.map((v) => v.last).filter(Boolean).join(" / ").slice(0, 160);
+  const latest = (o: Outcome) => vs.filter((v) => v.outcome === o).map((v) => v.backAt).filter(Boolean).sort().pop() ?? null;
+  if (vs.some((v) => v.outcome === "in_progress")) return { outcome: "in_progress", backAt: null, last };
+  if (vs.some((v) => v.outcome === "lost")) return { outcome: "lost", backAt: latest("lost"), last };
+  if (vs.some((v) => v.outcome === "returned")) return { outcome: "returned", backAt: latest("returned"), last };
+  if (vs.every((v) => v.outcome === "not_picked")) return { outcome: "not_picked", backAt: null, last };
+  return { outcome: vs.some((v) => v.outcome === "not_picked") ? "not_picked" : "none", backAt: null, last };
+}

@@ -1,4 +1,4 @@
-import { spBeforeShip, ttBeforeShip, classifyShopee, classifyShopeeReturn, classifyTikTok } from "../src/lib/inventory/parcel-rules";
+import { spBeforeShip, ttBeforeShip, classifyShopee, classifyShopeeReturn, classifyTikTok, mergeVerdicts } from "../src/lib/inventory/parcel-rules";
 let p = 0, f = 0; const ok = (c: boolean, n: string) => { c ? p++ : f++; console.log((c ? "PASS  " : "FAIL  ") + n); };
 // The exact words your live checks returned.
 const tt1 = classifyTikTok([{ description: "The seller is preparing your package, and will hand it over to our carrier for shipping.", ms: 1 }, { description: "Return package arrived at the delivery station.", ms: 2 }, { description: "Return package out for delivery.", ms: 3 }, { description: "Your package has been returned to the seller in Subang Jaya.", ms: 1783000000000 }]);
@@ -19,4 +19,11 @@ ok(classifyShopee("LOGISTICS_DELIVERY_FAILED", [{ status: "PICKED_UP", sec: 1 },
 ok(classifyShopee("ORDER_CREATED", [{ status: "ORDER_CREATED", sec: 1 }]).outcome === "not_picked", "Shopee: only ORDER_CREATED = never left");
 ok(classifyShopeeReturn({ status: "ACCEPTED", logistics_status: "LOGISTICS_DELIVERY_DONE", reverse_logistics_status: "LOGISTICS_DELIVERY_DONE", update_time: 1783000000 }).outcome === "returned", "Shopee return: ACCEPTED + parcel LOGISTICS_DELIVERY_DONE = back with us");
 ok(classifyShopeeReturn({ status: "ACCEPTED", logistics_status: "LOGISTICS_PICKED_UP" }).outcome === "in_progress" && classifyShopeeReturn({ status: "CANCELLED", logistics_status: "LOGISTICS_DELIVERY_DONE" }).outcome === "none", "Shopee return: on the way = wait; cancelled = nothing");
+{
+  const R = (o: "returned" | "lost" | "not_picked" | "in_progress" | "none", b: string | null = null) => ({ outcome: o, backAt: b, last: o });
+  ok(mergeVerdicts([R("returned", "2026-12-01"), R("returned", "2026-12-03")]).backAt === "2026-12-03", "split order: both parcels back = back, on the later day");
+  ok(mergeVerdicts([R("returned", "2026-12-01"), R("in_progress")]).outcome === "in_progress", "split order: one parcel still moving = wait");
+  ok(mergeVerdicts([R("not_picked"), R("not_picked")]).outcome === "not_picked" && mergeVerdicts([R("not_picked"), R("returned", "2026-12-02")]).outcome === "returned", "split order: never left / back = back");
+  ok(mergeVerdicts([R("returned", "2026-12-01"), R("lost", "2026-12-02")]).outcome === "lost" && mergeVerdicts([]).outcome === "in_progress", "split order: any lost = lost; no parcel listed = wait");
+}
 console.log(`\n${p} passed, ${f} failed`); process.exit(f ? 1 : 0);
