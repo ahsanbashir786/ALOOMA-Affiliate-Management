@@ -21,7 +21,9 @@ export const keysOf = (x: unknown): string[] => {
   return o && typeof o === "object" ? Object.keys(o as object).filter((k) => !HIDDEN.test(k) || /status|reason|type/i.test(k)).slice(0, 45) : [];
 };
 export const lastEvent = (x: unknown): string | null => {
-  let found: string | null = null;
-  const walk = (v: unknown, d: number) => { if (d > 4 || found || v == null) return; if (Array.isArray(v)) { for (const e of v) walk(e, d + 1); return; } if (typeof v === "object") { const o = v as Record<string, unknown>; if (typeof o.description === "string") { found = o.description.slice(0, 160); return; } for (const e of Object.values(o)) walk(e, d + 1); } };
+  const found: string[] = [];
+  const walk = (v: unknown, d: number) => { if (d > 5 || v == null || found.length >= 3) return; if (Array.isArray(v)) { for (const e of v) walk(e, d + 1); return; } if (typeof v === "object") { const o = v as Record<string, unknown>; if (typeof o.description === "string") { found.push(o.description.slice(0, 160)); return; } for (const e of Object.values(o)) walk(e, d + 1); } };
+  walk(x, 0); return found.length ? found.join("  →  ") : null;
+};
   walk(x, 0); return found;
 };

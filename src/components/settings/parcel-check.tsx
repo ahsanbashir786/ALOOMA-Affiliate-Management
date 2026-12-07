@@ -33,7 +33,7 @@ export function ParcelCheck({ src, label }: { src: "tiktok" | "shopee"; label: s
               {!s.ok && <p className="text-critical">{label} said: {s.message}</p>}
               {s.ok && s.words.length === 0 && <p className="text-ink-3">Answered, but no status words in it (no matching cases found).</p>}
               {s.words.map((w) => <p key={w.key} className="text-ink-2"><span className="font-mono text-[12px] text-ink-3">{w.key}</span>: {w.values.join(" · ")}</p>)}
-              {s.last && <p className="text-ink-2"><span className="text-ink-3">Latest courier step:</span> {s.last}</p>}
+              {s.last && <p className="text-ink-2"><span className="text-ink-3">Courier steps (newest first):</span> {s.last}</p>}
               {s.ok && s.fields.length > 0 && <details className="text-ink-3"><summary className="cursor-pointer">Fields that came back</summary><p className="mt-1 font-mono text-[12px]">{s.fields.join(", ")}</p></details>}
             </li>
           ))}
