@@ -2455,3 +2455,6 @@ create table if not exists inv_order_format_uploads (
   uploaded_at timestamptz not null default now(),
   uploaded_by uuid references users(id) on delete set null
 );
+
+-- 0056: Inventory Order Format keeps the order of the file (the export lists every SKU in that order).
+alter table inv_order_format add column if not exists seq integer not null default 0;

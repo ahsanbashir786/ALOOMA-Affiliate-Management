@@ -279,6 +279,17 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
     const [d2] = await Promise.all([p.waitForEvent("download"), p.getByTestId("io-export").click()]);
     await d2.saveAs(fp); const w2 = new ExcelJS.Workbook(); await w2.xlsx.readFile(fp); const r2 = w2.worksheets[0].getRow(2), v = (c) => { const x = r2.getCell(c).value; return x && typeof x === "object" ? x.result : x; };
     ok(v(1) === "Group A" && v(6) === q2 && v(7) === 7 && v(8) === q2 / 7 && v(9) === 100 && Math.abs(v(10) - q2 / 100) < 1e-9 && v(11) === 14 && Math.abs(v(12) - q2 * 14) < 1e-9, `export row: bags = qty / 7 (${v(8)}), CBM = qty / 100, total = qty x 14 (${v(12)})`);
+    // all SKUs of the format file, in the file's order, 0 where nothing is needed; the screen lists only what to order, with totals
+    await p.goto(`${URL0}?size=all`, { waitUntil: "networkidle" });
+    const shown = await p.locator("[data-testid=io-row]").evaluateAll((r) => r.map((x) => x.getAttribute("data-sku")));
+    ok(shown.includes(sk) && !shown.includes("FX-FMT2"), "the screen lists only the SKUs to order");
+    const sumQ = (await p.locator("[data-testid=io-row] [data-k=qty]").allInnerTexts()).reduce((a, t) => a + num(t), 0);
+    ok(num(await p.locator("[data-testid=io-totals] [data-k=Units]").innerText()) === sumQ && /Total RMB/.test(await p.getByTestId("io-totals").innerText()), `small totals on the screen: Units ${sumQ}, Bags, CBM, Total RMB`);
+    const [d3] = await Promise.all([p.waitForEvent("download"), p.getByTestId("io-export").click()]);
+    await d3.saveAs(fp); const w3 = new ExcelJS.Workbook(); await w3.xlsx.readFile(fp);
+    const skus = []; w3.worksheets[0].eachRow((r, n) => { if (n > 1) skus.push([r.getCell(5).value, r.getCell(6).value]); });
+    const iX = skus.findIndex((x) => x[0] === sk), iF = skus.findIndex((x) => x[0] === "FX-FMT2");
+    ok(iX >= 0 && iF > iX && skus[iF][1] === 0, "export lists every SKU of the format file in the file's order, with 0 for the ones that need no order");
   }
   ok(errs.length === 0, "no page errors" + (errs.length ? " " + errs[0] : ""));
   await db`delete from inv_parcels where order_id like 'FX%'`; await db`delete from inv_alternates where alt_sku like 'FX-%'`; await db`delete from inv_order_format`; await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;

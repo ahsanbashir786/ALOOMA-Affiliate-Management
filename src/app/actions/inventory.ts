@@ -90,9 +90,11 @@ export async function uploadOrderFormat(fd: FormData): Promise<FormatResult> {
   if (p.error) return { error: p.error };
   if (!p.rows.length) return { error: "No usable SKU rows in the file." };
   await db.transaction(async (tx) => {
-    const j = JSON.stringify(p.rows.map((r) => ({ s: r.sku, g: r.group, p: r.product, z: r.size, c: r.color, b: r.bag, m: r.cbm, u: r.price })));
-    await tx.execute(sql`insert into inv_order_format (sku, product_group, product, size, color, pcs_per_bag, pcs_per_cbm, unit_price, uploaded_by)
-      select x.s, x.g, x.p, x.z, x.c, x.b, x.m, x.u, ${user.id}::uuid from jsonb_to_recordset(${j}::jsonb) as x(s text, g text, p text, z text, c text, b int, m numeric, u numeric)
+    // the file's order is kept: a new SKU goes after the SKUs already saved, a SKU already saved keeps its place
+    const base = Number(((await tx.execute(sql`select coalesce(max(seq), 0)::int m from inv_order_format`)) as unknown as { m: number }[])[0]?.m ?? 0);
+    const j = JSON.stringify(p.rows.map((r, i) => ({ s: r.sku, g: r.group, p: r.product, z: r.size, c: r.color, b: r.bag, m: r.cbm, u: r.price, q: base + i + 1 })));
+    await tx.execute(sql`insert into inv_order_format (sku, product_group, product, size, color, pcs_per_bag, pcs_per_cbm, unit_price, seq, uploaded_by)
+      select x.s, x.g, x.p, x.z, x.c, x.b, x.m, x.u, x.q, ${user.id}::uuid from jsonb_to_recordset(${j}::jsonb) as x(s text, g text, p text, z text, c text, b int, m numeric, u numeric, q int)
       on conflict (sku) do update set product_group = excluded.product_group, product = excluded.product, size = excluded.size, color = excluded.color,
         pcs_per_bag = excluded.pcs_per_bag, pcs_per_cbm = excluded.pcs_per_cbm, unit_price = excluded.unit_price, uploaded_at = now(), uploaded_by = excluded.uploaded_by`);
     await tx.execute(sql`insert into inv_order_format_uploads (file_name, row_count, uploaded_by) values (${f.name.slice(0, 200)}, ${p.rows.length}, ${user.id}::uuid)`);

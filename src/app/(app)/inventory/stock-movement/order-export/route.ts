@@ -8,13 +8,13 @@ export const dynamic = "force-dynamic";
 const HEAD = ["Product group", "Product", "Size", "Color", "SKU", "Quantity", "Pcs / Bag", "Total Bags", "Pcs / CBM", "CBM", "Unit price (RMB)", "Total (RMB)"];
 
 /**
- * Inventory Order as it is on the screen (as at today, same search), as the order file for the supplier. Pcs / Bag, Pcs / CBM and the unit price come from the
+ * Inventory Order as the order file: every SKU of the Inventory Order Format in the order of that file (0 when nothing is needed), then any SKU to order that is not in it. Same search as the screen, for the supplier. Pcs / Bag, Pcs / CBM and the unit price come from the
  * Inventory Order Format; a SKU that is not in it has those cells empty. Total Bags, CBM and Total are formulas, so changing a Quantity updates them.
  */
 export async function GET(req: Request) {
   await requireView("stock");
   const u = new URL(req.url), today = todayKL();
-  const rows = filterOrder((await orderPlan(today)).rows, u.searchParams.get("iq") ?? "", await loadAlternates());
+  const rows = filterOrder((await orderPlan(today)).all, u.searchParams.get("iq") ?? "", await loadAlternates());
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Inventory Order");
   const hr = ws.addRow(HEAD); hr.font = { bold: true }; hr.alignment = { wrapText: true, vertical: "middle" };
   rows.forEach((x, i) => {

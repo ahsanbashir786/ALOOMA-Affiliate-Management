@@ -264,12 +264,14 @@ export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
 
 export type Format = { group: string; product: string; size: string; color: string; bag: number; cbm: number; price: number };
 export async function loadOrderFormat(): Promise<Map<string, Format>> {
-  const r = await q<{ sku: string; product_group: string | null; product: string | null; size: string | null; color: string | null; pcs_per_bag: number; pcs_per_cbm: string; unit_price: string }>(sql`select sku, product_group, product, size, color, pcs_per_bag, pcs_per_cbm, unit_price from inv_order_format`);
+  const r = await q<{ sku: string; product_group: string | null; product: string | null; size: string | null; color: string | null; pcs_per_bag: number; pcs_per_cbm: string; unit_price: string }>(sql`select sku, product_group, product, size, color, pcs_per_bag, pcs_per_cbm, unit_price from inv_order_format order by seq, sku`);
   return new Map(r.map((x) => [x.sku, { group: x.product_group ?? "", product: x.product ?? "", size: x.size ?? "", color: x.color ?? "", bag: Number(x.pcs_per_bag), cbm: Number(x.pcs_per_cbm), price: Number(x.unit_price) }]));
 }
 
 export type OrderRow = { sku: string; product: string; variation: string; qty: number; format: Format | null };
-export type OrderPlan = { rows: OrderRow[]; uplift: Uplift; noFormat: number };
+export type OrderPlan = { rows: OrderRow[]; /** Every SKU of the Inventory Order Format in the file's order (quantity 0 when nothing is needed), then the SKUs to order that are not in it. For the export. */ all: OrderRow[]; uplift: Uplift; noFormat: number };
+export type OrderTotals = { units: number; bags: number; cbm: number; rmb: number };
+export const orderTotals = (rows: OrderRow[]): OrderTotals => rows.reduce((t, x) => ({ units: t.units + x.qty, bags: t.bags + (x.format ? Math.ceil(x.qty / x.format.bag) : 0), cbm: t.cbm + (x.format ? x.qty / x.format.cbm : 0), rmb: t.rmb + (x.format ? x.qty * x.format.price : 0) }), { units: 0, bags: 0, cbm: 0, rmb: 0 });
 
 /**
  * Inventory Order: what to order now, as at today (no calendar). Net pieces sold per day over the whole order history (a piece that came back from a
@@ -312,7 +314,10 @@ export async function orderPlan(today: string): Promise<OrderPlan> {
     const p = planSku(series.get(sku)!, r.stock + r.fd + r.cr, peak, f?.bag ?? 5);
     if (p.qty > 0) { const nm = names.get(sku)!; out.push({ sku, product: nm.product, variation: nm.variation, qty: p.qty, format: f }); if (!f) noFormat++; }
   }
-  return { rows: out, uplift, noFormat };
+  const need = new Map(out.map((x) => [x.sku, x]));
+  const all: OrderRow[] = [...formats].map(([sku, f]) => need.get(sku) ?? { sku, product: f.product, variation: [f.size, f.color].filter(Boolean).join(" "), qty: 0, format: f });
+  for (const x of out) if (!x.format) all.push(x);
+  return { rows: out, all, uplift, noFormat };
 }
 
 export const filterOrder = (rows: OrderRow[], q: string, alts?: Alternates) => {
