@@ -54,7 +54,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
         <Card><EmptyState title="No Purchases Yet" description="Upload the purchase Excel (Upload Purchases, top right) to see stock." /></Card>
       ) : (
         <>
-          <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Lost = lost on the way back; it is not in the totals. Sales/Day = average of the last {r.windowDays} days up to then{from <= "2000-01-01" ? " (since the very first order)" : ""}.</p>
+          <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Lost = lost on the way back; it is not in the totals. Sales/Day = average of the last {r.windowDays} days up to then{from <= "2000-01-01" ? " (since the very first order)" : ""}. Coverage Days and Stock Order also count stock in transit.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <StatTile icon={Boxes} label="Total Sellable Stock" testId="sm-t-sellable" value={fmtInt(t.sellable)} note={`FD ${fmtInt(t.fd)} · CR ${fmtInt(t.cr)} · Lost ${fmtInt(t.lost)}`} />
             <StatTile icon={Wallet} tone="good" label="Total Stock Value" testId="sm-t-value" value={fmtRM(t.value, 2)} note={`FD ${fmtRM(t.fdValue, 0)} · CR ${fmtRM(t.crValue, 0)}`} />
@@ -79,7 +79,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                       <Td align="right" data-k="stock">{fmtInt(x.stock)}</Td><Td align="right" data-k="fd">{fmtInt(x.fd)}</Td><Td align="right" data-k="cr">{fmtInt(x.cr)}</Td><Td align="right" data-k="lost">{fmtInt(x.lost)}</Td>
                       <Td align="right" className="font-semibold" data-k="sellable">{fmtInt(x.sellable)}</Td>
                       <Td align="right" data-k="unit">{x.unit == null ? "–" : fmtRM(x.unit, 2)}</Td><Td align="right" data-k="value">{fmtRM(x.value, 2)}</Td>
-                      <Td align="right" data-k="perday">{dec(x.perDay)}</Td><Td align="right" data-k="cover">{x.coverDays == null ? "–" : fmtInt(Math.round(x.coverDays))}</Td>
+                      <Td align="right" data-k="perday">{dec(x.perDay)}</Td><Td align="right" data-k="cover" title={x.inTransit ? `Includes ${fmtInt(x.inTransit)} pcs in transit` : undefined}>{x.coverDays == null ? "–" : fmtInt(Math.round(x.coverDays))}</Td>
                       <Td data-k="order"><Badge tone={x.order ? "critical" : "good"}>{x.order ? "Yes" : "No"}</Badge></Td>
                     </tr>
                   ))}

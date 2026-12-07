@@ -18,7 +18,7 @@ import { expandSku, resolveSku, type Alternates, type Bundles } from "./sku";
  *  - Failed delivery: TikTok says "returned to the seller" in the courier steps; Shopee says RETURNED. Only then is it back, as Failed Delivery, on that step's day. Lost parcels never come back; a parcel the courier never took goes back to normal Stock; one still moving waits.
  *  - Customer return: TikTok return completed (Return and refund); Shopee return parcel delivered (LOGISTICS_DELIVERY_DONE) and not cancelled. Back as Returned. A refund-only return puts nothing back. An order already back as a failed delivery is not returned again.
  */
-export type Row = { sku: string; product: string; variation: string; stock: number; fd: number; cr: number; sellable: number; unit: number | null; value: number; fdValue: number; crValue: number; lost: number; lostValue: number; rec: { bought: number; sold: number; restock: number }; perDay: number; coverDays: number | null; order: boolean; short: number };
+export type Row = { sku: string; product: string; variation: string; stock: number; fd: number; cr: number; sellable: number; unit: number | null; value: number; fdValue: number; crValue: number; lost: number; lostValue: number; rec: { bought: number; sold: number; restock: number }; /** pieces on the way (Inventory In Transit); they count in Coverage Days and Stock Order, not in the stock */ inTransit: number; perDay: number; coverDays: number | null; order: boolean; short: number };
 export type Report = {
   asOf: string; window: { from: string; to: string }; windowDays: number; rows: Row[];
   totals: { sellable: number; fd: number; cr: number; lost: number; value: number; fdValue: number; crValue: number; lostValue: number };
@@ -149,6 +149,8 @@ export async function stockReport(from: string | null, to: string, today: string
   const [bundles, alts, parcels] = await Promise.all([loadBundles(), loadAlternates(), loadParcels()]);
   const seen: { bundleLines: number; waiting?: number; waitBy?: Map<string, number> } = { bundleLines: 0, waitBy: new Map() };
   const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen, parcels)]);
+  const onWay = new Map<string, number>();
+  for (const x of (await loadTransit(alts, today)).lines) onWay.set(x.sku, (onWay.get(x.sku) ?? 0) + x.qty);
   const asOf = to > today ? today : to;
   // Lifetime = from the very first order up to the end date.
   const first = [mv.firstTikTok, mv.firstShopee].filter((x): x is string => !!x).sort()[0] ?? inbound.map((i) => i.day).sort()[0] ?? asOf;
@@ -172,9 +174,9 @@ export async function stockReport(from: string | null, to: string, today: string
   const t = { sellable: 0, fd: 0, cr: 0, lost: 0, value: 0, fdValue: 0, crValue: 0, lostValue: 0 };
   for (const [sku, list] of inbBy) {
     const r = stockOf(sku, list, bySku.get(sku) ?? [], asOf, win);
-    const sellable = r.stock + r.fd + r.cr, value = r.stockValue + r.fdValue + r.crValue, perDay = r.sold / windowDays, c = cover(sellable, perDay);
+    const sellable = r.stock + r.fd + r.cr, value = r.stockValue + r.fdValue + r.crValue, perDay = r.sold / windowDays, transit = onWay.get(sku) ?? 0, c = cover(sellable + transit, perDay);
     const n = names.get(sku)!;
-    rows.push({ sku, product: n.product, variation: n.variation, stock: r.stock, fd: r.fd, cr: r.cr, sellable, unit: sellable > 0 ? value / sellable : r.lastUnit, value, fdValue: r.fdValue, crValue: r.crValue, lost: r.lost, lostValue: r.lostValue, rec: rec(sku), perDay, coverDays: c.days, order: c.order, short: r.short });
+    rows.push({ sku, product: n.product, variation: n.variation, stock: r.stock, fd: r.fd, cr: r.cr, sellable, unit: sellable > 0 ? value / sellable : r.lastUnit, value, fdValue: r.fdValue, crValue: r.crValue, lost: r.lost, lostValue: r.lostValue, rec: rec(sku), inTransit: transit, perDay, coverDays: c.days, order: c.order, short: r.short });
     t.sellable += sellable; t.fd += r.fd; t.cr += r.cr; t.value += value; t.fdValue += r.fdValue; t.crValue += r.crValue; t.lost += r.lost; t.lostValue += r.lostValue;
   }
   // Order = the order products first appear in the purchase file (not A to Z).
