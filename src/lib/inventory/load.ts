@@ -214,7 +214,9 @@ export async function stockReport(from: string | null, to: string, today: string
 }
 
 /** The search box and the Stock Order filter, the same for the page and the export. */
-export const filterRows = (rows: Row[], q: string, need: boolean) => rows.filter((x) => (!q || x.sku === q.toUpperCase() || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(q.toLowerCase())) && (!need || x.order));
+/** Searching an alternate SKU (or FBS-/SH- written SKU) finds its parent SKU, which is the only one shown. */
+const asParent = (q: string, alts?: Alternates) => { const t = q.trim(); if (!t || !alts) return t; const p = resolveSku(t, alts); return p && p !== t.toUpperCase() ? p : t; };
+export const filterRows = (rows: Row[], q0: string, need: boolean, alts?: Alternates) => { const q = asParent(q0, alts); return rows.filter((x) => (!q || x.sku === q.toUpperCase() || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(q.toLowerCase())) && (!need || x.order)); };
 
 export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string };
 const MOVE_LABEL: Record<string, string> = { sale: "Sale", restock: "Cancelled Before Shipping", fd: "Failed Delivery", cr: "Returned", lost: "Lost" };
@@ -245,7 +247,7 @@ export async function movementRows(from: string | null, to: string, today: strin
   return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : a.order < b.order ? -1 : 1));
 }
 
-export const filterMoves = (rows: MoveRow[], q: string) => {
-  const t = q.trim().toLowerCase();
+export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
+  const t = asParent(q, alts).toLowerCase();
   return t ? rows.filter((x) => x.sku.toLowerCase() === t || `${x.sku} ${x.product} ${x.variation} ${x.order}`.toLowerCase().includes(t)) : rows;
 };

@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { requireView } from "@/lib/auth";
-import { filterRows, stockReport } from "@/lib/inventory/load";
+import { filterRows, loadAlternates, stockReport } from "@/lib/inventory/load";
 import { addDaysISO, todayKL } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const u = new URL(req.url), today = todayKL();
   const to = u.searchParams.get("to") || today, from = u.searchParams.get("from") || addDaysISO(to, -29);
   const r = await stockReport(from, to, today);
-  const rows = filterRows(r.rows, (u.searchParams.get("q") ?? "").trim(), u.searchParams.get("need") === "yes");
+  const rows = filterRows(r.rows, (u.searchParams.get("q") ?? "").trim(), u.searchParams.get("need") === "yes", await loadAlternates());
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Stock Details");
   ws.addRow(["Product", "Variation", "SKU", "Stock", "Failed Delivery", "Returned", "Lost", "Total Sellable", "Unit Price", "Total Price", "Sales/Day", "Coverage Days", "Stock Order"]).font = { bold: true };
   for (const x of rows) ws.addRow([x.product, x.variation, x.sku, x.stock, x.fd, x.cr, x.lost, x.sellable, x.unit == null ? null : Math.round(x.unit * 100) / 100, Math.round(x.value * 100) / 100, Math.round(x.perDay * 10) / 10, x.coverDays == null ? null : Math.round(x.coverDays), x.order ? "Yes" : "No"]);

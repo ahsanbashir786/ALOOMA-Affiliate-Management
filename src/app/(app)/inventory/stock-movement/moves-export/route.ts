@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { requireView } from "@/lib/auth";
-import { filterMoves, movementRows } from "@/lib/inventory/load";
+import { filterMoves, loadAlternates, movementRows } from "@/lib/inventory/load";
 import { addDaysISO, todayKL } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   await requireView("stock");
   const u = new URL(req.url), today = todayKL();
   const to = u.searchParams.get("to") || today, from = u.searchParams.get("from") || addDaysISO(to, -29);
-  const rows = filterMoves(await movementRows(from, to, today), u.searchParams.get("mq") ?? "");
+  const rows = filterMoves(await movementRows(from, to, today), u.searchParams.get("mq") ?? "", await loadAlternates());
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Stock Movement");
   ws.addRow(["Date", "Type", "Platform", "Order No", "Product", "Variation", "SKU", "Qty", "Stock", "Order Status"]).font = { bold: true };
   for (const x of rows) ws.addRow([x.day, x.type, x.platform, x.order, x.product, x.variation, x.sku, x.qty, x.effect === "In" ? "In" : x.effect === "Out" ? "Out" : "No Change", x.status]);
