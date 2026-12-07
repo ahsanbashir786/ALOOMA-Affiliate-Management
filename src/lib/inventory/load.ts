@@ -219,7 +219,7 @@ const asParent = (q: string, alts?: Alternates) => { const t = q.trim(); if (!t 
 export const filterRows = (rows: Row[], q0: string, need: boolean, alts?: Alternates) => { const q = asParent(q0, alts); return rows.filter((x) => (!q || x.sku === q.toUpperCase() || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(q.toLowerCase())) && (!need || x.order)); };
 
 export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string; from: Source[]; closing: number };
-const MOVE_LABEL: Record<string, string> = { sale: "Sale", restock: "Cancelled Before Shipping", fd: "Failed Delivery", cr: "Returned", lost: "Lost" };
+const MOVE_LABEL: Record<string, string> = { sale: "Sale", restock: "Cancelled", fd: "Failed Delivery", cr: "Returned", lost: "Lost" };
 
 /** Every stock movement in the selected dates (purchases in, sales out, goods back, lost), newest first. Lifetime = no start date. */
 export async function movementRows(from: string | null, to: string, today: string): Promise<MoveRow[]> {

@@ -87,9 +87,9 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                 <a href={href("/inventory/stock-movement/moves-export", { from: keep.from, to: keep.to, mq: mq || undefined })} data-testid="mv-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1250px] border-collapse" data-testid="mv-table">
+              <table className="w-full min-w-[1150px] border-collapse" data-testid="mv-table">
                 <thead><tr>
-                  <Th>Date</Th><Th>Type</Th><Th>Platform</Th><Th>Order No</Th><Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Qty</Th><Th>Stock</Th><Th>Taken From (Inbound Date)</Th><Th align="right">Closing Stock</Th><Th>Order Status</Th>
+                  <Th>Date</Th><Th>Type</Th><Th>Platform</Th><Th>Order No</Th><Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Qty</Th><Th>Stock</Th><Th className="w-px whitespace-nowrap">Inbound Date</Th><Th align="right" className="w-px whitespace-nowrap">Closing Stock</Th><Th>Order Status</Th>
                 </tr></thead>
                 <tbody>
                   {mg.rows.map((x, i) => (
@@ -103,8 +103,8 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                       <Td className="font-mono text-[12px]">{x.sku}</Td>
                       <Td align="right" data-k="qty">{fmtInt(x.qty)}</Td>
                       <Td><Badge tone={x.effect === "In" ? "good" : x.effect === "Out" ? "critical" : "neutral"}>{x.effect === "–" ? "No Change" : x.effect}</Badge></Td>
-                      <Td className="whitespace-nowrap text-[12.5px]" data-k="from">{x.from.length === 0 ? <span className="text-ink-3">–</span> : <>{x.from.slice(0, 3).map((s, k) => <div key={k}>{s.day ? fmtDayLabel(s.day) : "Before first stock"}{x.from.length > 1 ? ` · ${fmtInt(s.qty)} pcs` : ""}{s.order != null && <span className="block text-[11px] leading-tight text-ink-3">Purchase Order {s.order}</span>}</div>)}{x.from.length > 3 && <span className="text-[11px] text-ink-3">+{x.from.length - 3} more</span>}</>}</Td>
-                      <Td align="right" className="font-medium" data-k="closing">{fmtInt(x.closing)}</Td>
+                      <Td className="w-px whitespace-nowrap pr-2 text-[12.5px]" data-k="from">{x.from.length === 0 ? <span className="text-ink-3">–</span> : <>{x.from.slice(0, 3).map((s, k) => <div key={k}>{s.day ? fmtDayLabel(s.day) : "Before first stock"}{x.from.length > 1 ? ` · ${fmtInt(s.qty)} pcs` : ""}{s.order != null && <span className="block text-[11px] leading-tight text-ink-3">Purchase Order {s.order}</span>}</div>)}{x.from.length > 3 && <span className="text-[11px] text-ink-3">+{x.from.length - 3} more</span>}</>}</Td>
+                      <Td align="right" className="w-px whitespace-nowrap pl-2 font-medium" data-k="closing">{fmtInt(x.closing)}</Td>
                       <Td className="max-w-[150px] truncate text-ink-3" title={x.status}>{x.status}</Td>
                     </tr>
                   ))}
