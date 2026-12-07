@@ -11,7 +11,7 @@ import { mapShopeeAdsDay, mapShopeeEscrow, mapShopeeOrder, mapShopeeRelease, map
 
 const DAY = 86_400;
 const WINDOW = 14 * DAY;
-export const SHOPEE_DATASETS = { orders: "shopee_orders", escrow: "shopee_escrow", release: "shopee_release", returns: "shopee_returns", ads: "shopee_ads", wallet: "shopee_wallet", stock: "shopee_stock" } as const;
+export const SHOPEE_DATASETS = { orders: "shopee_orders", escrow: "shopee_escrow", release: "shopee_release", returns: "shopee_returns", ads: "shopee_ads", wallet: "shopee_wallet", stock: "shopee_stock", parcels: "shopee_parcels" } as const;
 export type ShopeeDatasetKey = keyof typeof SHOPEE_DATASETS;
 /** What each dataset is, in the order they run. */
 export const SHOPEE_DATASET_LIST: { key: ShopeeDatasetKey; label: string; what: string }[] = [
@@ -22,6 +22,7 @@ export const SHOPEE_DATASET_LIST: { key: ShopeeDatasetKey; label: string; what: 
   { key: "ads", label: "Shopee Ads", what: "Ad spend and sales from ads, day by day" },
   { key: "wallet", label: "Wallet", what: "Money in and out of your Shopee wallet, withdrawals to the bank" },
   { key: "stock", label: "Stock At Shopee (FBS)", what: "What is in your warehouse and in Shopee's warehouse, per SKU" },
+  { key: "parcels", label: "Failed Delivery And Returns", what: "What Shopee says happened to cancelled orders and customer returns (Stock Audit)" },
 ];
 export const DEFAULT_HISTORY_DAYS = 180;
 /** An order that was still moving is read again for this many days back, so late changes are never missed. */
@@ -324,7 +325,17 @@ async function runStock(ctx: Ctx): Promise<number> {
   return rows.length;
 }
 
-const RUNNERS: Record<ShopeeDatasetKey, (c: Ctx) => Promise<number>> = { orders: runOrders, escrow: runEscrow, release: runRelease, returns: runReturns, ads: runAds, wallet: runWallet, stock: runStock };
+/** What Shopee says happened to cancelled orders (back with us, lost, never shipped) and to customer returns: the base of Stock Audit. */
+async function runParcels(ctx: Ctx): Promise<number> {
+  const { refreshParcels } = await import("@/lib/inventory/parcels");
+  const r = await refreshParcels(Math.max(30_000, Math.min(100_000, ctx.budget - (Date.now() - ctx.started))), "shopee");
+  if (r.note) ctx.res.note = r.note; else if (r.left) ctx.res.note = `${r.left.toLocaleString("en-MY")} more to check; the next sync carries on`;
+  await progress(ctx, r.shopee);
+  await saveState(SHOPEE_DATASETS.parcels, { ok: true, watermark: new Date(ctx.now * 1000), records: Number((await pg`select count(*)::int as n from inv_parcels where platform = 'shopee'`)[0].n) });
+  return r.shopee;
+}
+
+const RUNNERS: Record<ShopeeDatasetKey, (c: Ctx) => Promise<number>> = { parcels: runParcels, orders: runOrders, escrow: runEscrow, release: runRelease, returns: runReturns, ads: runAds, wallet: runWallet, stock: runStock };
 
 /** Shopee's way of saying "this app may not use that part of the API": said plainly. */
 function friendly(e: unknown, label: string): string {
@@ -400,7 +411,7 @@ export type ShopeeOverview = {
   needsReconnect: boolean;
 };
 
-const ICONS: Record<ShopeeDatasetKey, string> = { orders: "bag", escrow: "wallet", release: "calendar", returns: "undo", ads: "rocket", wallet: "bank", stock: "package" };
+const ICONS: Record<ShopeeDatasetKey, string> = { orders: "bag", escrow: "wallet", release: "calendar", returns: "undo", ads: "rocket", wallet: "bank", stock: "package", parcels: "undo" };
 
 export async function shopeeOverview(): Promise<ShopeeOverview> {
   const [states, runs, active, settings, info, counts, w, lastCycle] = await Promise.all([
@@ -411,12 +422,12 @@ export async function shopeeOverview(): Promise<ShopeeOverview> {
     shopeeConnectionInfo(),
     pg`select
       (select count(*)::int from shopee_orders) as orders, (select count(*)::int from shopee_escrow) as escrow, (select count(*)::int from shopee_escrow where released_at is not null) as release,
-      (select count(*)::int from shopee_returns) as returns, (select count(*)::int from shopee_ads_daily) as ads, (select count(*)::int from shopee_wallet_tx) as wallet, (select count(*)::int from shopee_stock) as stock,
+      (select count(*)::int from shopee_returns) as returns, (select count(*)::int from shopee_ads_daily) as ads, (select count(*)::int from shopee_wallet_tx) as wallet, (select count(*)::int from shopee_stock) as stock, (select count(*)::int from inv_parcels where platform = 'shopee') as parcels,
       (select to_char(min(created_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_orders) as o_min, (select to_char(max(created_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_orders) as o_max,
       (select to_char(min(day), 'YYYY-MM-DD') from shopee_ads_daily) as a_min, (select to_char(max(day), 'YYYY-MM-DD') from shopee_ads_daily) as a_max,
       (select to_char(min(created_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_wallet_tx) as w_min, (select to_char(max(created_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_wallet_tx) as w_max,
       (select to_char(min(created_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_returns) as r_min, (select to_char(max(created_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_returns) as r_max,
-      (select to_char(min(released_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_escrow) as e_min, (select to_char(max(released_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_escrow) as e_max`,
+      (select to_char(min(released_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_escrow) as e_min, (select to_char(max(released_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from shopee_escrow) as e_max, (select to_char(min(checked_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from inv_parcels where platform = 'shopee') as p_min, (select to_char(max(checked_at at time zone 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') from inv_parcels where platform = 'shopee') as p_max`,
     pg`select coalesce(sum(amount) filter (where amount > 0), 0)::float8 as money_in, coalesce(-sum(amount) filter (where amount < 0), 0)::float8 as money_out, count(*)::int as n,
       (select balance::float8 from shopee_wallet_tx where balance is not null order by created_at desc limit 1) as balance from shopee_wallet_tx where created_at > now() - interval '30 days'`,
     pg`select max(started_at) as t from shopee_sync_runs where dataset = ${SHOPEE_DATASETS.orders}`,
@@ -425,7 +436,7 @@ export async function shopeeOverview(): Promise<ShopeeOverview> {
   const lastRun = new Map<string, (typeof runs)[number]>();
   for (const r of runs) if (!lastRun.has(String(r.dataset))) lastRun.set(String(r.dataset), r); // newest first
   const seen = new Map(active.map((x) => [String(x.dataset), Number(x.seen)]));
-  const range: Record<ShopeeDatasetKey, [string | null, string | null]> = { orders: [c.o_min, c.o_max], escrow: [c.o_min, c.o_max], release: [c.e_min, c.e_max], returns: [c.r_min, c.r_max], ads: [c.a_min, c.a_max], wallet: [c.w_min, c.w_max], stock: [null, null] };
+  const range: Record<ShopeeDatasetKey, [string | null, string | null]> = { orders: [c.o_min, c.o_max], escrow: [c.o_min, c.o_max], release: [c.e_min, c.e_max], returns: [c.r_min, c.r_max], ads: [c.a_min, c.a_max], wallet: [c.w_min, c.w_max], stock: [null, null], parcels: [c.p_min, c.p_max] };
   const datasets = SHOPEE_DATASET_LIST.map((d): ShopeeDatasetView => {
     const key = SHOPEE_DATASETS[d.key], s2 = st.get(key), lr = lastRun.get(key);
     const isRunning = lr?.status === "running" && seen.has(key);

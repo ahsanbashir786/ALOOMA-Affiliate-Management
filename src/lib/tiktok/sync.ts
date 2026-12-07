@@ -7,7 +7,7 @@ import { callApi, tiktokConfig, type Fetch, type TikTokConfig } from "./client";
 import * as M from "./map";
 import { str } from "./map";
 
-export type DatasetKey = "products" | "affiliate_orders" | "sample_requests" | "orders" | "sample_orders" | "open_collabs" | "videos" | "lives" | "returns" | "cancellations" | "shop_daily" | "fin_statements" | "fin_transactions" | "fin_unsettled";
+export type DatasetKey = "products" | "affiliate_orders" | "sample_requests" | "orders" | "sample_orders" | "open_collabs" | "videos" | "lives" | "returns" | "cancellations" | "parcels" | "shop_daily" | "fin_statements" | "fin_transactions" | "fin_unsettled";
 
 export type SyncDeps = { cfg?: TikTokConfig | null; f?: Fetch; sleep?: (ms: number) => Promise<void>; pauseMs?: number; now?: () => Date; /** Read the whole history (back to the "history from" date), not just the recent days. */ backfill?: boolean; /** With a backfill: read everything again, even ranges already loaded. */ reread?: boolean };
 export type RunResult = { dataset: DatasetKey; status: "ok" | "failed" | "skipped"; pages: number; seen: number; changed: number; error?: string };
@@ -24,6 +24,7 @@ export const DATASETS: { key: DatasetKey; label: string; table: string; icon: st
   { key: "open_collabs", label: "Open Collaboration", table: "tt_open_collabs", icon: "handshake", what: "offers" },
   { key: "returns", label: "Return Orders", table: "tt_returns", icon: "undo", what: "returns" },
   { key: "cancellations", label: "Cancelled Orders", table: "tt_cancellations", icon: "x", what: "cancellations" },
+  { key: "parcels", label: "Failed Delivery And Returns", table: "inv_parcels", icon: "undo", what: "parcels checked (Stock Audit)" },
   { key: "shop_daily", label: "Shop Performance", table: "tt_shop_daily", icon: "chart", what: "days" },
   { key: "fin_statements", label: "Finance Statements", table: "tt_fin_statements", icon: "wallet", what: "daily statements" },
   { key: "fin_transactions", label: "Finance Transactions", table: "tt_fin_transactions", icon: "list", what: "orders and adjustments" },
@@ -37,6 +38,7 @@ export const DATASETS: { key: DatasetKey; label: string; table: string; icon: st
 export async function liveCount(key: DatasetKey): Promise<number> {
   const ds = DATASETS.find((d) => d.key === key)!;
   if (key === "products") return (await rows<{ n: number }>(sql`select count(distinct product_id)::int as n from tt_skus`))[0]?.n ?? 0;
+  if (key === "parcels") return (await rows<{ n: number }>(sql`select count(*)::int as n from inv_parcels where platform = 'tiktok'`))[0]?.n ?? 0;
   if (key === "sample_orders") return (await rows<{ n: number }>(sql`select count(distinct o.order_id)::int as n from tt_orders o join tt_sample_requests r on r.order_id = o.order_id and r.order_id !~ '^0*$'`))[0]?.n ?? 0;
   return (await rows<{ n: number }>(sql`select count(*)::int as n from ${sql.raw(ds.table)}`))[0]?.n ?? 0;
 }
@@ -306,6 +308,13 @@ async function loadUnsettled(ctx: Ctx, c: Counter) {
 }
 
 const RUNNERS: Record<DatasetKey, (ctx: Ctx, c: Counter) => Promise<void>> = {
+  // What TikTok says happened to cancelled orders (back with us, lost, never shipped): the base of Stock Audit.
+  parcels: async (_ctx, c) => {
+    const { refreshParcels } = await import("@/lib/inventory/parcels");
+    const r = await refreshParcels(100_000, "tiktok");
+    c.pages = 1; c.seen += r.tiktok; c.changed += r.tiktok;
+    c.note = r.note ?? (r.left ? `${r.left.toLocaleString("en-MY")} more orders to check; the next sync carries on` : undefined);
+  },
   fin_statements: loadStatements,
   fin_transactions: loadFinanceTransactions,
   fin_unsettled: loadUnsettled,
@@ -406,7 +415,7 @@ export async function runAll(trigger: "manual" | "schedule", userId: string | nu
   const out: RunResult[] = [];
   try {
     // The biggest datasets start first; up to POOL run side by side. Results are returned in the display order.
-    const order: DatasetKey[] = ["affiliate_orders", "orders", "videos", "sample_requests", "returns", "cancellations", "products", "lives", "open_collabs", "shop_daily", "fin_statements", "fin_unsettled", "fin_transactions"];
+    const order: DatasetKey[] = ["affiliate_orders", "orders", "videos", "sample_requests", "returns", "cancellations", "parcels", "products", "lives", "open_collabs", "shop_daily", "fin_statements", "fin_unsettled", "fin_transactions"];
     const done = new Map<DatasetKey, RunResult>();
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(POOL, order.length) }, async () => {
@@ -455,7 +464,7 @@ export const DEFAULT_HISTORY_FROM = "2025-03-01";
 export const SYNC_CHOICES = [30, 60, 180, 720, 1440] as const;
 const SKEY = "tiktok_sync";
 /** Which column holds each table's date. */
-const DATE_COL: Record<string, string> = { tt_affiliate_order_lines: "created_at", tt_orders: "created_at", tt_videos: "posted_at", tt_lives: "started_at", tt_returns: "created_at", tt_cancellations: "created_at", tt_shop_daily: "day", tt_sample_requests: "first_seen_at", tt_open_collabs: "commission_start", tt_fin_statements: "statement_time", tt_fin_transactions: "order_create_time", tt_fin_unsettled: "order_create_time" };
+const DATE_COL: Record<string, string> = { tt_affiliate_order_lines: "created_at", tt_orders: "created_at", tt_videos: "posted_at", tt_lives: "started_at", tt_returns: "created_at", tt_cancellations: "created_at", inv_parcels: "checked_at", tt_shop_daily: "day", tt_sample_requests: "first_seen_at", tt_open_collabs: "commission_start", tt_fin_statements: "statement_time", tt_fin_transactions: "order_create_time", tt_fin_unsettled: "order_create_time" };
 
 export async function getSyncSettings(): Promise<SyncSettings> {
   const [r] = await rows<{ value: Partial<SyncSettings> }>(sql`select value from settings where key = ${SKEY}`);

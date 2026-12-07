@@ -47,7 +47,7 @@ async function login(p, email) {
   await sql`insert into stock_layers (order_no, sku, paid_qty, total_cost_rm, arrival_date, chunk) values ('E2E', 'NMP-S-WH-ST', 5000, 50000, '2026-01-01', 1)`;
   await sql`truncate shopee_orders, shopee_escrow, shopee_returns, shopee_ads_daily, shopee_wallet_tx, shopee_stock`; await sql`delete from tt_sync_state where dataset like 'shopee\\_%'`;
   await p.goto(BASE + "/sync?tab=shopee"); await p.waitForSelector("[data-testid=shopee-sync]");
-  ok((await p.locator("section[aria-label='Shopee data'] > article").count()) === 7 && (await p.getByTestId("shopee-hero").count()) === 1 && (await p.getByTestId("shopee-health").count()) === 1, "sync: Data Sync has a Shopee tab in the same layout as TikTok and Ads: status banner, 7 cards, history and data health");
+  ok((await p.locator("section[aria-label='Shopee data'] > article").count()) === 8 && (await p.getByTestId("shopee-hero").count()) === 1 && (await p.getByTestId("shopee-health").count()) === 1, "sync: Data Sync has a Shopee tab in the same layout as TikTok and Ads: status banner, 8 cards, history and data health");
   ok((await p.getByTestId("shopee-ds-orders-count").innerText()).trim() === "0", "sync: starts with no orders read");
   await p.getByTestId("shopee-sync-now").click();
   await p.waitForFunction(() => document.querySelector("[data-testid=shopee-ds-stock-count]")?.textContent?.trim() === "1", null, { timeout: 90000 });

@@ -11,8 +11,8 @@ import { classifyShopee, classifyShopeeReturn, classifyTikTok, spBeforeShip, ttB
  */
 const q = async <T>(s: ReturnType<typeof sql>) => (await db.execute(s)) as unknown as T[];
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-let running = false;
-export const parcelsRunning = () => running;
+const running = new Set<string>();
+export const parcelsRunning = () => running.size > 0;
 
 async function save(platform: string, order: string, ref: string, kind: "failed" | "return", v: Verdict) {
   await db.execute(sql`insert into inv_parcels (platform, order_id, ref, kind, outcome, back_at, last_step, checked_at)
@@ -22,13 +22,14 @@ async function save(platform: string, order: string, ref: string, kind: "failed"
 
 export type RefreshResult = { tiktok: number; shopee: number; left: number; note: string | null };
 
-export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> {
-  if (running) return { tiktok: 0, shopee: 0, left: 0, note: "Already updating." };
-  running = true;
+export async function refreshParcels(budgetMs = 45_000, only?: "tiktok" | "shopee"): Promise<RefreshResult> {
+  const guard = only ?? "all";
+  if (running.has(guard) || running.has("all") || (guard === "all" && running.size > 0)) return { tiktok: 0, shopee: 0, left: 0, note: "Already updating." };
+  running.add(guard);
   const t0 = Date.now(), out: RefreshResult = { tiktok: 0, shopee: 0, left: 0, note: null };
   const room = () => Date.now() - t0 < budgetMs;
   try {
-    if ((await connectionInfo().catch(() => ({ connected: false }))).connected) {
+    if (only !== "shopee" && (await connectionInfo().catch(() => ({ connected: false }))).connected) {
       // First: cancelled before shipping (the courier never collected it) goes back to stock, decided from the order itself, 50 orders per question.
       const fresh = (await q<{ order_id: string }>(sql`
         select o.order_id from tt_orders o left join inv_parcels p on p.platform = 'tiktok' and p.order_id = o.order_id and p.ref = ''
@@ -58,7 +59,7 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
       }));
       out.left += Math.max(0, cand.length - i);
     }
-    if ((await shopeeConnectionInfo().catch(() => ({ connected: false }))).connected) {
+    if (only !== "tiktok" && (await shopeeConnectionInfo().catch(() => ({ connected: false }))).connected) {
       // First: cancelled before shipping (no parcel collected yet) goes back to stock, decided from the order's own parcel list.
       const fresh = (await q<{ order_sn: string }>(sql`
         select o.order_sn from shopee_orders o left join inv_parcels p on p.platform = 'shopee' and p.order_id = o.order_sn and p.ref = ''
@@ -132,16 +133,6 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
       }));
       out.left += Math.max(0, rc.length - k);
     }
-  } finally { running = false; }
+  } finally { running.delete(guard); }
   return out;
-}
-
-/** For Data Sync: when the parcel status was last asked, and how many cancelled orders and returns still wait for it. */
-export async function parcelSyncInfo() {
-  const [a] = await q<{ last: string | null; tt: number; sp: number; ret: number }>(sql`
-    select (select max(checked_at)::text from inv_parcels) as last,
-      (select count(*)::int from tt_orders o left join inv_parcels p on p.platform = 'tiktok' and p.order_id = o.order_id and p.ref = '' where upper(o.status) = 'CANCELLED' and coalesce(o.tracking_number, '') <> '' and p.order_id is null) as tt,
-      (select count(*)::int from shopee_orders o left join inv_parcels p on p.platform = 'shopee' and p.order_id = o.order_sn and p.ref = '' where upper(o.status) in ('CANCELLED', 'IN_CANCEL') and p.order_id is null) as sp,
-      (select count(*)::int from shopee_returns r left join inv_parcels p on p.platform = 'shopee' and p.order_id = r.order_sn and p.ref = r.return_sn where upper(coalesce(r.status, '')) not in ('CANCELLED', 'REJECTED') and p.order_id is null) as ret`);
-  return { last: a?.last ?? null, tiktok: a?.tt ?? 0, shopee: a?.sp ?? 0, returns: a?.ret ?? 0 };
 }

@@ -83,7 +83,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
           <Card>
             <CardHeader title="Stock Movement" action={
               <div className="flex flex-wrap items-center gap-2">
-                <SkuSearch value={mq} param="mq" testId="mv-search" placeholder="Search SKU / Product / Order No" keep={{ ...keep, mq: undefined, mpage: undefined }} />
+                <SkuSearch value={mq} param="mq" testId="mv-search" placeholder="Choose SKU, or type Product / Order No" options={r.rows.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} keep={{ ...keep, mq: undefined, mpage: undefined }} />
                 <a href={href("/inventory/stock-movement/moves-export", { from: keep.from, to: keep.to, mq: mq || undefined })} data-testid="mv-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
             <div className="overflow-x-auto">

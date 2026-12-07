@@ -89,7 +89,7 @@ async function main() {
 
   // ── run every dataset ──
   const res = await runAll("manual", null, deps);
-  check("03 all fourteen datasets run and succeed (a rate-limit refusal and a page-size refusal are handled on the way)", res.length === 14 && res.every((r) => r.status === "ok"), JSON.stringify(res.map((r) => [r.dataset, r.status, r.error])));
+  check("03 all fifteen datasets run and succeed (a rate-limit refusal and a page-size refusal are handled on the way)", res.length === 15 && res.every((r) => r.status === "ok"), JSON.stringify(res.map((r) => [r.dataset, r.status, r.error])));
   check("04 products and stock: the stock of every warehouse is added up", Number((await q(sql`select stock from tt_skus where sku_id = 'SKU1'`))[0].stock) === 12 && Number((await q(sql`select price from tt_skus where sku_id = 'SKU1'`))[0].price) === 25.5);
   check("05 affiliate orders: the first sync reads the whole history in date windows (7 orders found, across pages and windows), with creator, content and commission", (await count("tt_affiliate_order_lines")) === 7 && (await q(sql`select creator, content_id, est_commission, paid_commission from tt_affiliate_order_lines where order_id = 'A1'`))[0].creator === "amy");
   check("06 sample requests keep creator stats, the order link and the expiry", (await q(sql`select followers, fulfilment_pct, order_id, expires_at is not null as e from tt_sample_requests where id = 'SR1'`))[0].order_id === "O9");
@@ -120,7 +120,7 @@ async function main() {
 
   // ── overview, schedule ──
   const ov = await syncOverview();
-  check("17 the overview lists all datasets with record counts, recent runs with who and how, and the next scheduled time", ov.datasets.length === 14 && ov.datasets.find((d) => d.key === "affiliate_orders")!.records === 7 && ov.runs.length > 8 && ov.runs[0].trigger === "manual" && ov.nextAt !== null, JSON.stringify({ n: ov.runs.length, rec: ov.datasets.find((d) => d.key === "affiliate_orders")!.records, t: ov.runs[0]?.trigger, next: ov.nextAt, set: ov.settings }));
+  check("17 the overview lists all datasets with record counts, recent runs with who and how, and the next scheduled time", ov.datasets.length === 15 && ov.datasets.find((d) => d.key === "affiliate_orders")!.records === 7 && ov.runs.length > 8 && ov.runs[0].trigger === "manual" && ov.nextAt !== null, JSON.stringify({ n: ov.runs.length, rec: ov.datasets.find((d) => d.key === "affiliate_orders")!.records, t: ov.runs[0]?.trigger, next: ov.nextAt, set: ov.settings }));
   const s = { enabled: true, everyMinutes: 60 };
   check("18 the schedule is due when never run or the interval has passed, and never when switched off", isDue(1e12, null, s) && isDue(1e12, 1e12 - 61 * 60000, s) && !isDue(1e12, 1e12 - 59 * 60000, s) && !isDue(1e12, null, { ...s, enabled: false }));
   check("20 the upsert never writes a half-keyed row", (await upsertRows({ name: "tt_shop_daily", pk: ["day"], cols: { day: "date", gmv: "numeric" } }, [{ day: null, gmv: 1 }])) === 0);
@@ -232,7 +232,7 @@ async function main() {
   check("23 datasets run side by side (2 or 3 at once, never more), and results still come back in display order", maxInFlight >= 2 && maxInFlight <= 3 && par.map((r) => r.dataset).join() === DATASETS.map((d) => d.key).join() && par.every((r) => r.status === "ok"), `max ${maxInFlight}`);
   const last = await q(sql`select rows_seen from tt_sync_runs where dataset = 'affiliate_orders' order by id desc limit 1`);
   check("24 each run records how many rows it has read, so the screen can show progress while it runs", Number(last[0].rows_seen) > 0);
-  check("22 every dataset listed on the screen has a table", DATASETS.length === 14);
+  check("22 every dataset listed on the screen has a table", DATASETS.length === 15);
 
   // ── Finance: statements, the orders inside them with the fee breakdown, and unpaid orders ──
   const fs = await q(sql`select id, payment_status, settlement_amount::float8 as s, payment_time is not null as paid_time, tx_loaded, payable_amount::float8 as pay, reserve_amount::float8 as res from tt_fin_statements order by id`);

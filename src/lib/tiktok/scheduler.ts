@@ -54,9 +54,6 @@ export function startScheduler() {
   // Shopee: orders and payments every 30 minutes once it is connected.
   const shopeeTick = () => { shopeeSchedulerTick().catch(() => {}); };
   // Parcel status of cancelled orders and returns (what really came back), a batch every 10 minutes.
-  const parcelTick = () => { import("@/lib/inventory/parcels").then((m) => m.refreshParcels(55_000)).catch(() => {}); };
-  setTimeout(parcelTick, 120_000);
-  setInterval(parcelTick, 5 * 60_000).unref?.();
   setTimeout(shopeeTick, 50_000);
   setInterval(shopeeTick, 5 * 60_000).unref?.();
   setTimeout(tick, 20_000);

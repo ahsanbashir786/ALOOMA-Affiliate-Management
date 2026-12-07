@@ -13,7 +13,6 @@ import { shopeeOverview } from "@/lib/shopee/sync";
 import { shopeeConfig, shopeeConnectionInfo } from "@/lib/shopee/client";
 import { TabLinks } from "@/components/ui/tab-links";
 import { one, type SP } from "@/lib/url";
-import { ParcelSyncCard } from "@/components/sync/parcel-sync-card";
 import { PageHeader } from "@/components/ui/primitives";
 
 export const metadata: Metadata = { title: "Data Sync" };
@@ -41,7 +40,6 @@ export default async function SyncPage({ searchParams }: PageProps<"/sync">) {
           {tabs}
         </div>
         <ShopeeSyncBoard initial={ov} connected={conn.connected} configured={!!shopeeConfig()} canAdmin={can(user, "settings")} canRun={can(user, "sync")} canConnect={can(user, "settings")} />
-        <ParcelSyncCard canRun={can(user, "sync") && !user.readOnly} />
       </div>
     );
   }
@@ -66,7 +64,6 @@ export default async function SyncPage({ searchParams }: PageProps<"/sync">) {
         {conn.connected && <p className="text-[14px] text-ink-3">{[conn.shopName ?? conn.sellerName, conn.region].filter(Boolean).join(" · ")}</p>}
       </div>
       <SyncBoard initial={ov} connected={conn.connected} canAdmin={can(user, "settings")} canRun={can(user, "sync")} serverNow={ov.now} />
-      <ParcelSyncCard canRun={can(user, "sync") && !user.readOnly} />
     </div>
   );
 }
