@@ -17,12 +17,23 @@ export function TransitDate({ order, value, readOnly }: { order: number; value: 
   );
 }
 
-export function TransitRemove({ order, readOnly }: { order: number; readOnly: boolean }) {
-  const [busy, start] = useTransition();
-  if (readOnly) return null;
+/** One remove control for the whole section: choose an order (or all orders) and press Remove. */
+export function TransitRemove({ orders, readOnly }: { orders: number[]; readOnly: boolean }) {
+  const [busy, start] = useTransition(), [pick, setPick] = useState("");
+  if (readOnly || !orders.length) return null;
+  const go = () => {
+    const n = pick === "all" ? null : Number(pick);
+    if (!pick || !window.confirm(n === null ? "Remove every order from Inventory In Transit?" : `Remove order ${n} from Inventory In Transit?`)) return;
+    start(async () => { await removeTransit(n); setPick(""); });
+  };
   return (
-    <button type="button" disabled={busy} data-testid={`tr-remove-${order}`} title="Remove this order from Inventory In Transit"
-      onClick={() => { if (window.confirm(`Remove order ${order} from Inventory In Transit?`)) start(async () => { await removeTransit(order); }); }}
-      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] text-ink-2 hover:bg-surface-2 disabled:opacity-50"><Trash2 className="size-4" />Remove</button>
+    <div className="flex items-center gap-2">
+      <select value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy} data-testid="tr-remove-pick" className="h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-[13px] text-ink">
+        <option value="">Choose Order To Remove</option>
+        {orders.map((o) => <option key={o} value={o}>Order {o}</option>)}
+        {orders.length > 1 && <option value="all">All Orders</option>}
+      </select>
+      <button type="button" disabled={busy || !pick} onClick={go} data-testid="tr-remove-go" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] text-ink-2 hover:bg-surface-2 disabled:opacity-50"><Trash2 className="size-4" />Remove</button>
+    </div>
   );
 }

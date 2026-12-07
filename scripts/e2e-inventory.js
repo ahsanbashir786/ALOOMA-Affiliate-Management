@@ -320,6 +320,12 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
     await p.setInputFiles("[data-testid=tr-file]", "/tmp/claude-0/transit31.xlsx"); await p.getByTestId("tr-go").click(); await p.getByTestId("tr-result").waitFor({ timeout: 30000 });
     ok(/already/i.test(await p.getByTestId("tr-result").innerText()), "an order number that is already inbound is not taken into transit");
     await db`delete from inv_inbound where order_no = 31`;
+    // one Remove control for the section: choose the order, press Remove
+    await p.setInputFiles("[data-testid=tr-file]", "/tmp/claude-0/transit31.xlsx"); await p.getByTestId("tr-go").click(); await p.getByTestId("tr-result").waitFor({ timeout: 30000 });
+    await p.goto(URL0, { waitUntil: "networkidle" }); p.once("dialog", (d) => d.accept());
+    await p.getByTestId("tr-remove-pick").selectOption("31"); await p.getByTestId("tr-remove-go").click(); await p.waitForTimeout(1500);
+    const [t6] = await db`select (select count(*) from inv_transit)::int a, (select count(*) from inv_transit_orders)::int b`;
+    ok(t6.a === 0 && t6.b === 0, "Remove: choose Order 31 in the one drop down and press Remove, it leaves Inventory In Transit");
   }
   ok(errs.length === 0, "no page errors" + (errs.length ? " " + errs[0] : ""));
   await db`delete from inv_parcels where order_id like 'FX%'`; await db`delete from inv_alternates where alt_sku like 'FX-%'`; await db`delete from inv_order_format`; await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;

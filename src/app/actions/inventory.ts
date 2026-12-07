@@ -144,10 +144,11 @@ export async function setTransitDate(orderNo: number, day: string): Promise<{ ok
   return { ok: true };
 }
 
-/** Take one order out of Inventory In Transit (it was cancelled, or uploaded by mistake). */
-export async function removeTransit(orderNo: number): Promise<{ ok: true }> {
+/** Take one order (or, with null, every order) out of Inventory In Transit: cancelled, or uploaded by mistake. */
+export async function removeTransit(orderNo: number | null): Promise<{ ok: true }> {
   await requirePermission("stock");
   await db.transaction(async (tx) => {
+    if (orderNo === null) { await tx.execute(sql`delete from inv_transit`); await tx.execute(sql`delete from inv_transit_orders`); return; }
     await tx.execute(sql`delete from inv_transit where order_no = ${orderNo}`);
     await tx.execute(sql`delete from inv_transit_orders where order_no = ${orderNo}`);
   });

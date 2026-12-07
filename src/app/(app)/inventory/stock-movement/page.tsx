@@ -164,11 +164,11 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
             </details>
           </Card>
           <Card>
-            <CardHeader title="Inventory In Transit" action={<UploadTransit readOnly={user.readOnly} />} />
+            <CardHeader title="Inventory In Transit" action={<div className="flex flex-wrap items-start justify-end gap-2"><TransitRemove orders={planAll.transit.map((t) => t.order)} readOnly={user.readOnly} /><UploadTransit readOnly={user.readOnly} /></div>} />
             <p className="px-5 pb-3 text-[13px] text-ink-3" data-testid="tr-note">Stock on its way. Choose the expected inbound date of each order; Inventory Order counts it from that day. It leaves this list when the same order number is uploaded in Upload New Inventory.</p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] border-collapse" data-testid="tr-table">
-                <thead><tr><Th>Order No</Th><Th align="right">SKUs</Th><Th align="right">Pieces</Th><Th align="right">Cost (RM)</Th><Th>Expected Inbound Date</Th><Th>{" "}</Th></tr></thead>
+                <thead><tr><Th>Order No</Th><Th align="right">SKUs</Th><Th align="right">Pieces</Th><Th align="right">Cost (RM)</Th><Th>Expected Inbound Date</Th></tr></thead>
                 <tbody>
                   {planAll.transit.map((t) => (
                     <tr key={t.order} data-testid="tr-row" data-order={t.order}>
@@ -177,10 +177,9 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                       <Td align="right" data-k="pcs">{fmtInt(t.pieces)}</Td>
                       <Td align="right">{fmtRM(t.cost)}</Td>
                       <Td><div className="flex items-center gap-2"><TransitDate order={t.order} value={t.date} readOnly={user.readOnly} />{!t.date && <span className="text-[12px] text-warn" data-testid="tr-nodate">Not chosen: counted from {fmtDayLabel(t.counted)}</span>}</div></Td>
-                      <Td align="right"><TransitRemove order={t.order} readOnly={user.readOnly} /></Td>
                     </tr>
                   ))}
-                  {!planAll.transit.length && <tr><Td colSpan={6} className="py-8 text-center text-ink-3">Nothing in transit.</Td></tr>}
+                  {!planAll.transit.length && <tr><Td colSpan={5} className="py-8 text-center text-ink-3">Nothing in transit.</Td></tr>}
                 </tbody>
               </table>
             </div>
