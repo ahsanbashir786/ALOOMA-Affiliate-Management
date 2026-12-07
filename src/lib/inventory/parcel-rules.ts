@@ -32,7 +32,7 @@ export function classifyShopee(top: string | null | undefined, steps: { descript
   const back = ev.find((e) => e.st === "RETURNED" || /returned to (the )?(sender|seller)/i.test(e.d));
   if (back || topS === "RETURNED") return { outcome: "returned", backAt: iso(back?.ms ?? ev[0]?.ms), last };
   if (topS.includes("LOST") || ev.some((e) => e.st.includes("LOST") || LOST_WORDS.test(e.d))) return { outcome: "lost", backAt: null, last };
-  const before = new Set(["ORDER_CREATED", "LOGISTICS_PENDING_ARRANGE", "LOGISTICS_REQUEST_CREATED", "LOGISTICS_READY", ""]);
+  const before = new Set(["ORDER_CREATED", "LOGISTICS_PENDING_ARRANGE", "LOGISTICS_REQUEST_CREATED", "LOGISTICS_READY", "LOGISTICS_INVALID", "LOGISTICS_REQUEST_CANCELED", ""]);
   if (before.has(topS) && ev.every((e) => before.has(e.st))) return { outcome: "not_picked", backAt: null, last };
   return { outcome: "in_progress", backAt: null, last };
 }
