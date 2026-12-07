@@ -135,3 +135,13 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
   } finally { running = false; }
   return out;
 }
+
+/** For Data Sync: when the parcel status was last asked, and how many cancelled orders and returns still wait for it. */
+export async function parcelSyncInfo() {
+  const [a] = await q<{ last: string | null; tt: number; sp: number; ret: number }>(sql`
+    select (select max(checked_at)::text from inv_parcels) as last,
+      (select count(*)::int from tt_orders o left join inv_parcels p on p.platform = 'tiktok' and p.order_id = o.order_id and p.ref = '' where upper(o.status) = 'CANCELLED' and coalesce(o.tracking_number, '') <> '' and p.order_id is null) as tt,
+      (select count(*)::int from shopee_orders o left join inv_parcels p on p.platform = 'shopee' and p.order_id = o.order_sn and p.ref = '' where upper(o.status) in ('CANCELLED', 'IN_CANCEL') and p.order_id is null) as sp,
+      (select count(*)::int from shopee_returns r left join inv_parcels p on p.platform = 'shopee' and p.order_id = r.order_sn and p.ref = r.return_sn where upper(coalesce(r.status, '')) not in ('CANCELLED', 'REJECTED') and p.order_id is null) as ret`);
+  return { last: a?.last ?? null, tiktok: a?.tt ?? 0, shopee: a?.sp ?? 0, returns: a?.ret ?? 0 };
+}

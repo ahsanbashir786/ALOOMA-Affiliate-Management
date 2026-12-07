@@ -215,3 +215,37 @@ export async function stockReport(from: string | null, to: string, today: string
 
 /** The search box and the Stock Order filter, the same for the page and the export. */
 export const filterRows = (rows: Row[], q: string, need: boolean) => rows.filter((x) => (!q || x.sku === q.toUpperCase() || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(q.toLowerCase())) && (!need || x.order));
+
+export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string };
+const MOVE_LABEL: Record<string, string> = { sale: "Sale", restock: "Cancelled Before Shipping", fd: "Failed Delivery", cr: "Returned", lost: "Lost" };
+
+/** Every stock movement in the selected dates (purchases in, sales out, goods back, lost), newest first. Lifetime = no start date. */
+export async function movementRows(from: string | null, to: string, today: string): Promise<MoveRow[]> {
+  const [bundles, alts, parcels] = await Promise.all([loadBundles(), loadAlternates(), loadParcels()]);
+  const seen = { bundleLines: 0 };
+  const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen, parcels)]);
+  const end = to > today ? today : to, start = !from || from <= LIFETIME_FROM ? "0000-00-00" : from;
+  const names = new Map<string, { product: string; variation: string }>();
+  const tidy = (t: string) => t.replace(/\bwaterproof\b/gi, "Waterproof");
+  for (const i of inbound) if (!names.has(i.sku) || i.product) names.set(i.sku, { product: tidy(i.product), variation: tidy(i.variation) });
+  const [tt, sp] = await Promise.all([
+    q<{ id: string; status: string | null }>(sql`select order_id as id, status from tt_orders`),
+    q<{ id: string; status: string | null }>(sql`select order_sn as id, status from shopee_orders`),
+  ]);
+  const st = new Map<string, string>();
+  for (const x of tt) st.set(`tt:${x.id}`, x.status ?? "");
+  for (const x of sp) st.set(`sp:${x.id}`, x.status ?? "");
+  const out: MoveRow[] = [];
+  for (const i of inbound) if (i.day >= start && i.day <= end) { const n = names.get(i.sku)!; out.push({ day: i.day, type: "Purchase", platform: "Purchase File", order: `Purchase Order ${i.order}`, product: n.product, variation: n.variation, sku: i.sku, qty: i.qty, effect: "In", status: "Received" }); }
+  for (const m of mv.moves) {
+    if (m.day < start || m.day > end) continue;
+    const n = names.get(m.sku) ?? { product: "", variation: "" };
+    out.push({ day: m.day, type: MOVE_LABEL[m.kind], platform: m.ref.startsWith("tt:") ? "TikTok" : "Shopee", order: m.ref.slice(m.ref.indexOf(":") + 1), product: n.product, variation: n.variation, sku: m.sku, qty: m.qty, effect: m.kind === "sale" ? "Out" : m.kind === "lost" ? "–" : "In", status: st.get(m.ref) ?? "" });
+  }
+  return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : a.order < b.order ? -1 : 1));
+}
+
+export const filterMoves = (rows: MoveRow[], q: string) => {
+  const t = q.trim().toLowerCase();
+  return t ? rows.filter((x) => x.sku.toLowerCase() === t || `${x.sku} ${x.product} ${x.variation} ${x.order}`.toLowerCase().includes(t)) : rows;
+};

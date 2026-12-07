@@ -6,9 +6,8 @@ import { StatTile } from "@/components/ui/stat-tile";
 import { DatesPicker } from "@/components/ui/range-picker";
 import { Pagination } from "@/components/ui/pagination";
 import { UploadInbound } from "@/components/inventory/upload-inbound";
-import { UpdateParcels } from "@/components/inventory/update-parcels";
 import { SkuSearch } from "@/components/inventory/sku-search";
-import { filterRows, stockReport } from "@/lib/inventory/load";
+import { filterMoves, filterRows, movementRows, stockReport } from "@/lib/inventory/load";
 import { pageOf, sizeFrom } from "@/lib/paging";
 import { addDaysISO, fmtDayLabel, todayKL } from "@/lib/time";
 import { fmtInt, fmtRM } from "@/lib/utils";
@@ -31,7 +30,11 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
   const list = filterRows(r.rows, qs, need);
   const size = sizeFrom(sp, 20);
   const pg = pageOf(list, Number(one(sp.page)) || 1, size);
-  const keep = { from: one(sp.from), to: one(sp.to), q: qs || undefined, need: need ? "yes" : undefined, size: one(sp.size) };
+  const mq = (one(sp.mq) ?? "").trim();
+  const moves = filterMoves(await movementRows(from, to, today), mq);
+  const msize = sizeFrom(sp, 20, "msize");
+  const mg = pageOf(moves, Number(one(sp.mpage)) || 1, msize);
+  const keep = { from: one(sp.from), to: one(sp.to), q: qs || undefined, need: need ? "yes" : undefined, size: one(sp.size), mq: mq || undefined, msize: one(sp.msize) };
   const c = r.check, t = r.totals;
 
   return (
@@ -41,7 +44,6 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
         <Card><EmptyState title="No Purchases Yet" description="Upload the purchase Excel (Upload Purchases, top right) to see stock." /></Card>
       ) : (
         <>
-          {c.parcels.waitingPieces > 0 && <p className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[13px] text-ink-2" data-testid="sm-wait-note"><span className="font-medium text-warn">Stock can look low for now:</span> {fmtInt(c.parcels.waitingPieces)} pcs of cancelled or failed orders are still waiting for TikTok / Shopee to say if they came back. They stay out of stock until the platform says so. Open Data Check and press Update Return Status Now until this line goes away.</p>}
           <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Lost = lost on the way back; it is not in the totals. Sales/Day = average of the last {r.windowDays} days up to then{from <= "2000-01-01" ? " (since the very first order)" : ""}.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <StatTile icon={Boxes} label="Total Sellable Stock" testId="sm-t-sellable" value={fmtInt(t.sellable)} note={`FD ${fmtInt(t.fd)} · CR ${fmtInt(t.cr)} · Lost ${fmtInt(t.lost)}`} />
@@ -50,7 +52,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
           <Card>
             <CardHeader title="Stock Details" action={
               <div className="flex flex-wrap items-center gap-2">
-                <SkuSearch q={qs} from={keep.from} to={keep.to} need={need} options={r.rows.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} />
+                <SkuSearch value={qs} keep={{ ...keep, q: undefined, page: undefined, need: need ? "yes" : undefined }} options={r.rows.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} />
                 <a href={href("/inventory/stock-movement", { ...keep, need: need ? undefined : "yes", page: undefined })} data-testid="sm-need" className={`inline-flex h-9 items-center rounded-lg border px-3 text-[13px] font-medium ${need ? "border-brand bg-brand-soft text-brand" : "border-line-strong text-ink-2 hover:bg-surface-2"}`}>Stock Order: Yes</a>
                 <a href={href("/inventory/stock-movement/export", { from: keep.from, to: keep.to, q: qs || undefined, need: need ? "yes" : undefined })} data-testid="sm-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
@@ -63,7 +65,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                 <tbody>
                   {pg.rows.map((x) => (
                     <tr key={x.sku} data-testid="sm-row" data-sku={x.sku}>
-                      <Td className="max-w-[220px] truncate">{x.product}</Td><Td>{x.variation}</Td><Td className="font-mono text-[12px]">{x.sku}</Td>
+                      <Td className="max-w-[220px] truncate" title={x.product}>{x.product}</Td><Td className="max-w-[160px] truncate" title={x.variation}>{x.variation}</Td><Td className="font-mono text-[12px]">{x.sku}</Td>
                       <Td align="right" data-k="stock">{fmtInt(x.stock)}</Td><Td align="right" data-k="fd">{fmtInt(x.fd)}</Td><Td align="right" data-k="cr">{fmtInt(x.cr)}</Td><Td align="right" data-k="lost">{fmtInt(x.lost)}</Td>
                       <Td align="right" className="font-semibold" data-k="sellable">{fmtInt(x.sellable)}</Td>
                       <Td align="right" data-k="unit">{x.unit == null ? "–" : fmtRM(x.unit, 2)}</Td><Td align="right" data-k="value">{fmtRM(x.value, 2)}</Td>
@@ -76,6 +78,38 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               </table>
             </div>
             <Pagination page={pg.page} pages={pg.pages} total={list.length} pageSize={pg.pageSize} size={size} hrefFor={(p) => href("/inventory/stock-movement", { ...keep, size: one(sp.size), page: p })} sizeHrefFor={(s) => href("/inventory/stock-movement", { ...keep, size: String(s), page: undefined })} />
+          </Card>
+          <Card>
+            <CardHeader title="Stock Movement" action={
+              <div className="flex flex-wrap items-center gap-2">
+                <SkuSearch value={mq} param="mq" testId="mv-search" placeholder="Search SKU / Product / Order No" keep={{ ...keep, mq: undefined, mpage: undefined }} />
+                <a href={href("/inventory/stock-movement/moves-export", { from: keep.from, to: keep.to, mq: mq || undefined })} data-testid="mv-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
+              </div>} />
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1000px] border-collapse" data-testid="mv-table">
+                <thead><tr>
+                  <Th>Date</Th><Th>Type</Th><Th>Platform</Th><Th>Order No</Th><Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Qty</Th><Th>Stock</Th><Th>Order Status</Th>
+                </tr></thead>
+                <tbody>
+                  {mg.rows.map((x, i) => (
+                    <tr key={`${x.order}|${x.sku}|${x.type}|${i}`} data-testid="mv-row">
+                      <Td className="whitespace-nowrap">{fmtDayLabel(x.day)}</Td>
+                      <Td className="whitespace-nowrap">{x.type}</Td>
+                      <Td>{x.platform}</Td>
+                      <Td className="max-w-[170px] truncate font-mono text-[12px]" title={x.order}>{x.order}</Td>
+                      <Td className="max-w-[200px] truncate" title={x.product}>{x.product}</Td>
+                      <Td className="max-w-[140px] truncate" title={x.variation}>{x.variation}</Td>
+                      <Td className="font-mono text-[12px]">{x.sku}</Td>
+                      <Td align="right" data-k="qty">{fmtInt(x.qty)}</Td>
+                      <Td><Badge tone={x.effect === "In" ? "good" : x.effect === "Out" ? "critical" : "neutral"}>{x.effect === "–" ? "No Change" : x.effect}</Badge></Td>
+                      <Td className="max-w-[150px] truncate text-ink-3" title={x.status}>{x.status}</Td>
+                    </tr>
+                  ))}
+                  {!mg.rows.length && <tr><Td colSpan={10} className="py-8 text-center text-ink-3">Nothing matches.</Td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <Pagination page={mg.page} pages={mg.pages} total={moves.length} pageSize={mg.pageSize} size={msize} hrefFor={(p) => href("/inventory/stock-movement", { ...keep, mpage: p })} sizeHrefFor={(z) => href("/inventory/stock-movement", { ...keep, msize: String(z), mpage: undefined })} />
           </Card>
           <details className="rounded-xl border border-line bg-surface px-5 py-3 text-[13px] text-ink-2" data-testid="sm-check">
             <summary className="cursor-pointer font-medium text-ink">Data Check</summary>
@@ -92,7 +126,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               <p className="mt-1">A failed delivery comes back only when TikTok says &ldquo;returned to the seller&rdquo; or Shopee says RETURNED. A customer return comes back only when the return is completed (TikTok) or its parcel is delivered (Shopee).{c.parcels.lastCheck ? ` Last asked: ${new Date(c.parcels.lastCheck).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.` : " Not asked yet."}</p>
               {c.parcels.rows.length > 0 && <ul className="mt-1.5 grid gap-x-6 sm:grid-cols-2">{c.parcels.rows.map((x) => <li key={x.label}>{x.label}: <span className="font-medium text-ink">{fmtInt(x.n)}</span></li>)}</ul>}
               {c.parcels.waitingPieces > 0 && <p className="mt-1.5 text-warn" data-testid="sm-waiting">{fmtInt(c.parcels.waitingPieces)} pcs of cancelled orders are waiting for the platform (nothing is put back for them yet).{c.parcels.waitingTop.length > 0 && <> Most waiting: {c.parcels.waitingTop.map((w) => `${w.sku} (${fmtInt(w.n)})`).join(", ")}.</>}</p>}
-              {!user.readOnly && <UpdateParcels />}
+              
             </div>
             <div className="mt-3 border-t border-line pt-3" data-testid="sm-statuses">
               <p className="font-medium text-ink">Status Words In Your Orders (what the rules read)</p>

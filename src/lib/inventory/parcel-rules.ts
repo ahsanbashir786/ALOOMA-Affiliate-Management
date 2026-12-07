@@ -50,7 +50,7 @@ export function classifyShopeeReturn(r: { status?: string | null; logistics_stat
 export function ttBeforeShip(o: { collection_time?: number | string | null }): boolean {
   return !Number(o.collection_time ?? 0);
 }
-const SHOPEE_BEFORE = new Set(["LOGISTICS_NOT_START", "LOGISTICS_PENDING_ARRANGE", "LOGISTICS_READY", "LOGISTICS_REQUEST_CREATED", "LOGISTICS_INVALID", "LOGISTICS_REQUEST_CANCELED", ""]);
+const SHOPEE_BEFORE = new Set(["LOGISTICS_NOT_START", "LOGISTICS_PENDING_ARRANGE", "LOGISTICS_READY", "LOGISTICS_REQUEST_CREATED", ""]);
 export function spBeforeShip(o: { package_list?: { logistics_status?: string }[] | null }): boolean {
   const pk = Array.isArray(o.package_list) ? o.package_list : [];
   return pk.every((p) => SHOPEE_BEFORE.has(String(p.logistics_status ?? "").toUpperCase()));
