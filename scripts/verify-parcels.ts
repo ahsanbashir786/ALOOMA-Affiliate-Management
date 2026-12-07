@@ -1,4 +1,4 @@
-import { classifyShopee, classifyShopeeReturn, classifyTikTok } from "../src/lib/inventory/parcel-rules";
+import { spBeforeShip, ttBeforeShip, classifyShopee, classifyShopeeReturn, classifyTikTok } from "../src/lib/inventory/parcel-rules";
 let p = 0, f = 0; const ok = (c: boolean, n: string) => { c ? p++ : f++; console.log((c ? "PASS  " : "FAIL  ") + n); };
 // The exact words your live checks returned.
 const tt1 = classifyTikTok([{ description: "The seller is preparing your package, and will hand it over to our carrier for shipping.", ms: 1 }, { description: "Return package arrived at the delivery station.", ms: 2 }, { description: "Return package out for delivery.", ms: 3 }, { description: "Your package has been returned to the seller in Subang Jaya.", ms: 1783000000000 }]);
@@ -7,6 +7,8 @@ const tt2 = classifyTikTok([{ description: "The seller is preparing your package
 ok(tt2.outcome === "not_picked", "TikTok: preparing → carrier on the way → delivery canceled = never left (back to stock)");
 ok(classifyTikTok([{ description: "Your package was lost. For paid orders, refunds will be issued.", ms: 5 }]).outcome === "lost", "TikTok: lost parcel does not come back");
 ok(classifyTikTok([{ description: "Package reported missing by the courier", ms: 5 }]).outcome === "lost", "TikTok: missing wording is lost");
+ok(ttBeforeShip({ collection_time: 0 }) && ttBeforeShip({}) && !ttBeforeShip({ collection_time: 1760000000 }), "TikTok: no collection time = cancelled before shipping");
+ok(spBeforeShip({ package_list: [{ logistics_status: "LOGISTICS_READY" }] }) && spBeforeShip({}) && !spBeforeShip({ package_list: [{ logistics_status: "LOGISTICS_LOST" }] }), "Shopee: parcel not collected = cancelled before shipping");
 ok(classifyShopeeReturn({ status: "ACCEPTED", logistics_status: "LOGISTICS_LOST", update_time: 5 }).outcome === "lost", "Shopee return: lost parcel is counted lost");
 ok(classifyTikTok([{ description: "Your package has arrived at the delivery hub in Kuala Lumpur.", ms: 5 }, { description: "Your package delivery was canceled.", ms: 6 }]).outcome === "in_progress", "TikTok: a parcel that was moving is not put back until it says returned");
 ok(classifyTikTok([]).outcome === "in_progress", "TikTok: no steps yet = wait");

@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { callApi, connectionInfo } from "@/lib/tiktok/client";
 import { ShopeeApiError, shopeeCall, shopeeConnectionInfo } from "@/lib/shopee/client";
-import { classifyShopee, classifyShopeeReturn, classifyTikTok, type Verdict } from "./parcel-rules";
+import { classifyShopee, classifyShopeeReturn, classifyTikTok, spBeforeShip, ttBeforeShip, type Verdict } from "./parcel-rules";
 
 /**
  * Asks TikTok and Shopee what really happened to the parcel of each cancelled order, and to each Shopee customer return, and keeps the answer (inv_parcels).
@@ -29,6 +29,17 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
   const room = () => Date.now() - t0 < budgetMs;
   try {
     if ((await connectionInfo().catch(() => ({ connected: false }))).connected) {
+      // First: cancelled before shipping (the courier never collected it) goes back to stock, decided from the order itself, 50 orders per question.
+      const fresh = (await q<{ order_id: string }>(sql`
+        select o.order_id from tt_orders o left join inv_parcels p on p.platform = 'tiktok' and p.order_id = o.order_id and p.ref = ''
+        where upper(o.status) = 'CANCELLED' and coalesce(o.tracking_number, '') <> '' and p.order_id is null order by o.updated_at desc limit 1500`)).map((x) => x.order_id);
+      for (let a = 0; a < fresh.length && room(); a += 50) {
+        try {
+          const r = await callApi<{ orders?: { id?: string; collection_time?: number }[] }>("/order/202309/orders", { method: "GET", query: { ids: fresh.slice(a, a + 50).join(",") } });
+          for (const o of r.orders ?? []) if (o.id && ttBeforeShip(o)) { await save("tiktok", String(o.id), "", "failed", { outcome: "not_picked", backAt: null, last: "cancelled before the courier collected it" }); out.tiktok++; }
+        } catch (e) { out.note = (e instanceof Error ? e.message : String(e)).slice(0, 160); }
+        await pause(250);
+      }
       const cand = (await q<{ order_id: string }>(sql`
         select o.order_id from tt_orders o left join inv_parcels p on p.platform = 'tiktok' and p.order_id = o.order_id and p.ref = ''
         where upper(o.status) = 'CANCELLED' and coalesce(o.tracking_number, '') <> '' and (p.order_id is null or (p.outcome = 'in_progress' and p.checked_at < now() - interval '3 hours'))
@@ -48,6 +59,17 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
       out.left += Math.max(0, cand.length - i);
     }
     if ((await shopeeConnectionInfo().catch(() => ({ connected: false }))).connected) {
+      // First: cancelled before shipping (no parcel collected yet) goes back to stock, decided from the order's own parcel list.
+      const fresh = (await q<{ order_sn: string }>(sql`
+        select o.order_sn from shopee_orders o left join inv_parcels p on p.platform = 'shopee' and p.order_id = o.order_sn and p.ref = ''
+        where upper(o.status) in ('CANCELLED', 'IN_CANCEL') and p.order_id is null order by o.remote_updated_at desc limit 1500`)).map((x) => x.order_sn);
+      for (let a = 0; a < fresh.length && room(); a += 50) {
+        try {
+          const r = await shopeeCall<{ order_list?: { order_sn?: string; package_list?: { logistics_status?: string }[] }[] }>("/api/v2/order/get_order_detail", { query: { order_sn_list: fresh.slice(a, a + 50).join(","), response_optional_fields: "package_list" } });
+          for (const o of r.order_list ?? []) if (o.order_sn && spBeforeShip(o)) { await save("shopee", o.order_sn, "", "failed", { outcome: "not_picked", backAt: null, last: "cancelled before the parcel was collected" }); out.shopee++; }
+        } catch (e) { out.note = (e instanceof Error ? e.message : String(e)).slice(0, 160); }
+        await pause(250);
+      }
       const cand = (await q<{ order_sn: string }>(sql`
         select o.order_sn from shopee_orders o left join inv_parcels p on p.platform = 'shopee' and p.order_id = o.order_sn and p.ref = ''
         where upper(o.status) in ('CANCELLED', 'IN_CANCEL') and (p.order_id is null or (p.outcome = 'in_progress' and p.checked_at < now() - interval '3 hours'))

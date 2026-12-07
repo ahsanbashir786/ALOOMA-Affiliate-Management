@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { callApi } from "@/lib/tiktok/client";
 import { shopeeCall } from "@/lib/shopee/client";
+import { spBeforeShip, ttBeforeShip } from "@/lib/inventory/parcel-rules";
 import { keysOf, lastEvent, wordList, wordsOf } from "@/lib/parcel-words";
 
 /**
@@ -49,6 +50,7 @@ export async function tiktokParcelCheck(ids: string[] = []): Promise<Step[]> {
   let pkgs: string[] = [];
   await step(steps, "Failed delivery: order detail (order status, parcel status of each item)", async () => {
     const r = await callApi<{ orders?: Record<string, unknown>[] }>("/order/202309/orders", { method: "GET", query: { ids: failed.join(",") } });
+    steps.push({ name: "Cancelled before shipping? (what Stock Audit decides)", ok: true, message: "", fields: [], words: [], last: (r.orders ?? []).map((o) => `${String(o.id)}: ${ttBeforeShip(o as { collection_time?: number }) ? "NOT collected by the courier, goes back to stock" : "collected by the courier, courier steps decide"}`).join("  →  ") || null });
     pkgs = (r.orders ?? []).flatMap((o) => (Array.isArray(o.packages) ? (o.packages as { id?: string }[]).map((p) => String(p.id ?? "")) : [])).filter(Boolean).slice(0, 3);
     return r.orders ?? [];
   });
@@ -81,7 +83,11 @@ export async function shopeeParcelCheck(ids: string[] = []): Promise<Step[]> {
       await step(steps, `Return request ${id}: detail (return parcel status)`, () => shopeeCall("/api/v2/returns/get_return_detail", { query: { return_sn: id } }));
     }
   }
-  await step(steps, "Failed delivery: order detail (order status, parcel status)", () => shopeeCall("/api/v2/order/get_order_detail", { query: { order_sn_list: failed.join(","), response_optional_fields: "cancel_reason,package_list" } }));
+  await step(steps, "Failed delivery: order detail (order status, parcel status)", async () => {
+    const r = await shopeeCall<{ order_list?: { order_sn?: string; package_list?: { logistics_status?: string }[] }[] }>("/api/v2/order/get_order_detail", { query: { order_sn_list: failed.join(","), response_optional_fields: "cancel_reason,package_list" } });
+    steps.push({ name: "Cancelled before shipping? (what Stock Audit decides)", ok: true, message: "", fields: [], words: [], last: (r.order_list ?? []).map((o) => `${o.order_sn}: ${spBeforeShip(o) ? "NOT collected yet, goes back to stock" : "parcel moved (" + (o.package_list ?? []).map((p) => p.logistics_status).join("/") + "), courier steps decide"}`).join("  →  ") || null });
+    return r;
+  });
   for (const o of failed.slice(0, 3)) await step(steps, "Failed delivery: tracking steps of the courier", () => shopeeCall("/api/v2/logistics/get_tracking_info", { query: { order_sn: o } }));
   await step(steps, "Returns and failed deliveries: return list (status, reason, return parcel)", async () => {
     const r = await shopeeCall<{ return?: { return_sn?: string }[] }>("/api/v2/returns/get_return_list", { query: { update_time_from: now - 14 * 86400, update_time_to: now, page_size: 30, page_no: 0 } });
