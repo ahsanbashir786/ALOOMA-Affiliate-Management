@@ -5,11 +5,11 @@ import { ChevronRight } from "lucide-react";
 import { Td, Th } from "@/components/ui/primitives";
 import { TransitDate } from "./transit-row-actions";
 
-type Item = { sku: string; product: string; variation: string; qty: number; cost: number };
+type Item = { sku: string; product: string; variation: string; qty: number; unit: number; cost: number };
 export type TransitRow = { order: number; skus: number; pieces: number; cost: number; date: string; counted: string; countedLabel: string; items: Item[] };
 const int = (n: number) => n.toLocaleString("en-MY", { maximumFractionDigits: 0 });
 
-/** Inventory In Transit: one row per order; click an order to see its lines (Product, Variation, SKU, Quantity). */
+/** Inventory In Transit: one row per order; click an order to see its lines (Product, Variation, SKU, Quantity, Unit Cost). */
 export function TransitTable({ rows, readOnly }: { rows: TransitRow[]; readOnly: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
@@ -28,8 +28,8 @@ export function TransitTable({ rows, readOnly }: { rows: TransitRow[]; readOnly:
             {open === t.order && (
               <tr data-testid="tr-detail"><td colSpan={5} className="bg-surface-2 px-5 py-3">
                 <table className="w-full border-collapse text-[13px]">
-                  <thead><tr><Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Quantity</Th></tr></thead>
-                  <tbody>{t.items.map((i, k) => <tr key={k} data-testid="tr-line"><Td>{i.product}</Td><Td>{i.variation}</Td><Td className="font-mono text-[12px]">{i.sku}</Td><Td align="right">{int(i.qty)}</Td></tr>)}</tbody>
+                  <thead><tr><Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Quantity</Th><Th align="right">Unit Cost (RM)</Th></tr></thead>
+                  <tbody>{t.items.map((i, k) => <tr key={k} data-testid="tr-line"><Td>{i.product}</Td><Td>{i.variation}</Td><Td className="font-mono text-[12px]">{i.sku}</Td><Td align="right">{int(i.qty)}</Td><Td align="right">{i.unit.toFixed(2)}</Td></tr>)}</tbody>
                 </table>
               </td></tr>
             )}

@@ -264,7 +264,7 @@ export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
   return t ? rows.filter((x) => x.sku.toLowerCase() === t || `${x.sku} ${x.product} ${x.variation} ${x.order}`.toLowerCase().includes(t)) : rows;
 };
 
-export type TransitItem = { sku: string; product: string; variation: string; qty: number; cost: number };
+export type TransitItem = { sku: string; product: string; variation: string; qty: number; unit: number; cost: number };
 export type TransitOrder = { items: TransitItem[]; order: number; file: string | null; skus: number; pieces: number; cost: number; /** chosen by the user ("" when not chosen yet) */ date: string; /** the day it is counted from: the chosen date, or 45 days after the upload when none is chosen */ counted: string };
 /** Inventory In Transit: purchases on the way, per order, and per SKU the pieces and the day they are counted from. A date already past counts as today. */
 export async function loadTransit(alts: Alternates, today: string): Promise<{ orders: TransitOrder[]; lines: { sku: string; qty: number; day: string }[] }> {
@@ -275,7 +275,7 @@ export async function loadTransit(alts: Alternates, today: string): Promise<{ or
   for (const x of l) {
     const m = meta.get(Number(x.order_no)); if (!m) continue;
     const t = orders.get(Number(x.order_no)) ?? { items: [], order: Number(x.order_no), file: m.file, skus: 0, pieces: 0, cost: 0, date: m.date, counted: m.counted };
-    t.items.push({ sku: x.sku, product: x.product ?? "", variation: x.variation ?? "", qty: Number(x.qty), cost: Number(x.qty) * Number(x.unit_cost) });
+    t.items.push({ sku: x.sku, product: x.product ?? "", variation: x.variation ?? "", qty: Number(x.qty), unit: Number(x.unit_cost), cost: Number(x.qty) * Number(x.unit_cost) });
     t.pieces += Number(x.qty); t.cost += Number(x.qty) * Number(x.unit_cost);
     (skus.get(t.order) ?? skus.set(t.order, new Set()).get(t.order)!).add(x.sku);
     orders.set(t.order, t);
