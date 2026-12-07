@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { Upload, X } from "lucide-react";
-import { uploadAlternates, uploadBundles, uploadInbound, uploadOrderFormat, type AltResult, type BundleResult, type FormatResult, type UploadResult } from "@/app/actions/inventory";
+import { uploadAlternates, uploadBundles, uploadInbound, uploadOrderFormat, uploadTransit, type TransitResult, type AltResult, type BundleResult, type FormatResult, type UploadResult } from "@/app/actions/inventory";
 
 const base = "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium disabled:opacity-50";
 
@@ -53,6 +53,7 @@ export function UploadInbound({ readOnly }: { readOnly: boolean }) {
         send={uploadInbound}
         done={(r) => { const x = r as Extract<UploadResult, { ok: true }>; return (<>
           <p className="font-medium text-good">Saved {x.rows.toLocaleString("en-MY")} rows ({x.pieces.toLocaleString("en-MY")} pcs) from {x.orders.length} orders{x.replaced ? `, replacing ${x.replaced} old rows` : ""}.</p>
+          {x.cleared.length > 0 && <p>In transit order{x.cleared.length > 1 ? "s" : ""} {x.cleared.join(", ")} arrived, so removed from Inventory In Transit.</p>}
           {x.skipped.length > 0 && <p className="text-warn">Skipped {x.skipped.length}: {x.skipped.slice(0, 4).map((s) => `row ${s.row} (${s.why})`).join("; ")}{x.skipped.length > 4 ? "…" : ""}</p>}</>); }} />
       <Box<BundleResult> id="inv-b" label="Upload Bundle SKU"
         send={uploadBundles}
@@ -70,5 +71,18 @@ export function UploadInbound({ readOnly }: { readOnly: boolean }) {
           <p className="font-medium text-good">Saved {x.count} SKUs.</p>
           {x.skipped.length > 0 && <p className="text-warn">Skipped {x.skipped.length}: {x.skipped.slice(0, 3).map((k) => `row ${k.row} (${k.why})`).join("; ")}</p>}</>); }} />
     </div>
+  );
+}
+
+/** Upload Inventory In Transit: the purchase file with the Inbound Date column empty. */
+export function UploadTransit({ readOnly }: { readOnly: boolean }) {
+  if (readOnly) return null;
+  return (
+    <Box<TransitResult> id="tr" label="Upload Inventory In Transit"
+      send={uploadTransit}
+      done={(r) => { const x = r as Extract<TransitResult, { ok: true }>; return (<>
+        <p className="font-medium text-good">Saved {x.rows.toLocaleString("en-MY")} rows ({x.pieces.toLocaleString("en-MY")} pcs) for order {x.orders.join(", ")}{x.replaced ? `, replacing ${x.replaced} old rows` : ""}. Now choose its expected inbound date.</p>
+        {x.alreadyInbound.length > 0 && <p className="text-warn">Order {x.alreadyInbound.join(", ")} is already inbound, left out.</p>}
+        {x.skipped.length > 0 && <p className="text-warn">Skipped {x.skipped.length}: {x.skipped.slice(0, 3).map((k) => `row ${k.row} (${k.why})`).join("; ")}</p>}</>); }} />
   );
 }

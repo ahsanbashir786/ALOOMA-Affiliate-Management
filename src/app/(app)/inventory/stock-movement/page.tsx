@@ -5,7 +5,8 @@ import { Badge, Card, CardHeader, EmptyState, PageHeader, Td, Th } from "@/compo
 import { StatTile } from "@/components/ui/stat-tile";
 import { DatesPicker } from "@/components/ui/range-picker";
 import { Pagination } from "@/components/ui/pagination";
-import { UploadInbound } from "@/components/inventory/upload-inbound";
+import { UploadInbound, UploadTransit } from "@/components/inventory/upload-inbound";
+import { TransitDate, TransitRemove } from "@/components/inventory/transit-row-actions";
 import { SkuSearch } from "@/components/inventory/sku-search";
 import { filterMoves, filterOrder, filterRows, loadAlternates, movementRows, orderPlan, orderTotals, stockReport } from "@/lib/inventory/load";
 import { EVENTS, EVENT_SHORT } from "@/lib/inventory/peaks";
@@ -127,7 +128,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                 <SkuSearch value={iq} param="iq" testId="io-search" placeholder="Search Or Choose SKU / Product" options={plan.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} keep={{ ...keep, iq: undefined, ipage: undefined }} />
                 <a href={href("/inventory/stock-movement/order-export", { iq: iq || undefined })} data-testid="io-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
-            <p className="px-5 pb-3 text-[13px] text-ink-3" data-testid="io-note">As at today. Ordered when stock lasts under 60 days; it arrives in 45 days and covers 60 more days (75 days of stock in total).{planAll.noFormat > 0 ? ` ${planAll.noFormat} SKU${planAll.noFormat > 1 ? "s are" : " is"} missing from the Inventory Order Format.` : ""}</p>
+            <p className="px-5 pb-3 text-[13px] text-ink-3" data-testid="io-note">As at today. Ordered when stock lasts under 60 days; it arrives in 45 days and covers 60 more days (75 days of stock in total). Inventory In Transit is counted.{planAll.noFormat > 0 ? ` ${planAll.noFormat} SKU${planAll.noFormat > 1 ? "s are" : " is"} missing from the Inventory Order Format.` : ""}</p>
             <div className="grid grid-cols-2 gap-3 px-5 pb-4 sm:grid-cols-4" data-testid="io-totals">
               {[["Units", fmtInt(ot.units)], ["Bags", fmtInt(ot.bags)], ["CBM", ot.cbm.toLocaleString("en-MY", { maximumFractionDigits: 2, minimumFractionDigits: 2 })], ["Total RMB", ot.rmb.toLocaleString("en-MY", { maximumFractionDigits: 0 })]].map(([k, v]) => (
                 <div key={k} className="rounded-xl border border-line bg-surface-2 px-4 py-2.5"><div className="text-[12px] text-ink-3">{k}</div><div className="text-[20px] font-semibold leading-tight text-ink tabular-nums" data-k={k}>{v}</div></div>
@@ -161,6 +162,28 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               <summary className="cursor-pointer text-ink-3">Peak Days Used</summary>
               <ul className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">{EVENTS.map((e) => <li key={e} className="flex justify-between gap-3"><span>{EVENT_SHORT[e]}</span><span className="font-medium tabular-nums">{planAll.uplift[e].factor.toFixed(2)}x{!planAll.uplift[e].measured && <span className="ml-1 font-normal text-ink-3">(default)</span>}</span></li>)}</ul>
             </details>
+          </Card>
+          <Card>
+            <CardHeader title="Inventory In Transit" action={<UploadTransit readOnly={user.readOnly} />} />
+            <p className="px-5 pb-3 text-[13px] text-ink-3" data-testid="tr-note">Stock on its way. Choose the expected inbound date of each order; Inventory Order counts it from that day. It leaves this list when the same order number is uploaded in Upload New Inventory.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] border-collapse" data-testid="tr-table">
+                <thead><tr><Th>Order No</Th><Th align="right">SKUs</Th><Th align="right">Pieces</Th><Th align="right">Cost (RM)</Th><Th>Expected Inbound Date</Th><Th>{" "}</Th></tr></thead>
+                <tbody>
+                  {planAll.transit.map((t) => (
+                    <tr key={t.order} data-testid="tr-row" data-order={t.order}>
+                      <Td className="font-medium">Order {t.order}</Td>
+                      <Td align="right">{fmtInt(t.skus)}</Td>
+                      <Td align="right" data-k="pcs">{fmtInt(t.pieces)}</Td>
+                      <Td align="right">{fmtRM(t.cost)}</Td>
+                      <Td><div className="flex items-center gap-2"><TransitDate order={t.order} value={t.date} readOnly={user.readOnly} />{!t.date && <span className="text-[12px] text-warn" data-testid="tr-nodate">Not chosen: counted from {fmtDayLabel(t.counted)}</span>}</div></Td>
+                      <Td align="right"><TransitRemove order={t.order} readOnly={user.readOnly} /></Td>
+                    </tr>
+                  ))}
+                  {!planAll.transit.length && <tr><Td colSpan={6} className="py-8 text-center text-ink-3">Nothing in transit.</Td></tr>}
+                </tbody>
+              </table>
+            </div>
           </Card>
           <details className="rounded-xl border border-line bg-surface px-5 py-3 text-[13px] text-ink-2" data-testid="sm-check">
             <summary className="cursor-pointer font-medium text-ink">Data Check</summary>

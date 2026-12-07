@@ -291,6 +291,36 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
     const iX = skus.findIndex((x) => x[0] === sk), iF = skus.findIndex((x) => x[0] === "FX-FMT2");
     ok(iX >= 0 && iF > iX && skus[iF][1] === 0, "export lists every SKU of the format file in the file's order, with 0 for the ones that need no order");
   }
+  // 4e. Inventory In Transit: the purchase file without dates; the expected date is chosen on the screen; it leaves when the same order is uploaded as inventory
+  {
+    await db`delete from inv_transit`; await db`delete from inv_transit_orders`; await db`delete from inv_inbound where order_no = 31`;
+    await p.goto(URL0, { waitUntil: "networkidle" });
+    const unitsNone = num(await p.locator("[data-testid=io-totals] [data-k=Units]").innerText());
+    await p.setInputFiles("[data-testid=tr-file]", "/tmp/claude-0/transit31.xlsx"); await p.getByTestId("tr-go").click(); await p.getByTestId("tr-result").waitFor({ timeout: 30000 });
+    const [t1] = await db`select count(*)::int n, coalesce(sum(qty),0)::int q from inv_transit where order_no = 31`;
+    ok(t1.n > 60 && /order 31/.test(await p.getByTestId("tr-result").innerText()), `Order 31 file (no dates) saved to Inventory In Transit: ${t1.n} rows, ${t1.q} pcs`);
+    await p.goto(URL0, { waitUntil: "networkidle" });
+    ok((await p.locator("[data-testid=tr-row]").count()) === 1 && num(await p.locator("[data-testid=tr-row] [data-k=pcs]").innerText()) === t1.q && (await p.getByTestId("tr-nodate").count()) === 1, "the section lists Order 31 with its pieces and says the date is not chosen");
+    const unitsBefore = num(await p.locator("[data-testid=io-totals] [data-k=Units]").innerText());
+    await p.getByTestId("tr-date-31").fill(add(today, 20)); await p.waitForTimeout(1500);
+    const [t2] = await db`select to_char(expected_date,'YYYY-MM-DD') d from inv_transit_orders where order_no = 31`;
+    ok(t2.d === add(today, 20), "choosing a date on the calendar saves it");
+    await p.goto(URL0, { waitUntil: "networkidle" });
+    const unitsAfter = num(await p.locator("[data-testid=io-totals] [data-k=Units]").innerText());
+    ok(unitsAfter <= unitsNone && unitsBefore < unitsNone, `stock in transit counts in Inventory Order: units to order ${unitsNone} without it, ${unitsBefore} with it (date not chosen), ${unitsAfter} (arriving in 20 days)`);
+    await p.setInputFiles("[data-testid=tr-file]", "/tmp/claude-0/transit31.xlsx"); await p.getByTestId("tr-go").click(); await p.getByTestId("tr-result").waitFor({ timeout: 30000 });
+    const [t3] = await db`select count(*)::int n from inv_transit where order_no = 31`; const [t4] = await db`select to_char(expected_date,'YYYY-MM-DD') d from inv_transit_orders where order_no = 31`;
+    ok(t3.n === t1.n && t4.d === add(today, 20), "the same file again replaces the lines (no doubling) and keeps the chosen date");
+    // the order arrives: uploaded in Upload New Inventory with a date
+    const ExcelJS2 = require("exceljs"), wb31 = new ExcelJS2.Workbook(), sh31 = wb31.addWorksheet("Inbound Import"); sh31.addRow(["Order No", "Inbound Date", "Product Name", "Variation", "SKU", "Inbound Qty", "Landing Cost (RM)"]);
+    sh31.addRow([31, today, "Fixture", "Q", "NMP-Q-WH-ST", 10, 5]); await wb31.xlsx.writeFile("/tmp/claude-0/in31.xlsx");
+    await p.setInputFiles("[data-testid=inv-file]", "/tmp/claude-0/in31.xlsx"); await p.getByTestId("inv-go").click(); await p.getByTestId("inv-result").waitFor({ timeout: 30000 });
+    const [t5] = await db`select (select count(*) from inv_transit where order_no = 31)::int a, (select count(*) from inv_transit_orders where order_no = 31)::int b`;
+    ok(t5.a === 0 && t5.b === 0 && /arrived/.test(await p.getByTestId("inv-result").innerText()), "uploading Order 31 as new inventory removes it from Inventory In Transit");
+    await p.setInputFiles("[data-testid=tr-file]", "/tmp/claude-0/transit31.xlsx"); await p.getByTestId("tr-go").click(); await p.getByTestId("tr-result").waitFor({ timeout: 30000 });
+    ok(/already/i.test(await p.getByTestId("tr-result").innerText()), "an order number that is already inbound is not taken into transit");
+    await db`delete from inv_inbound where order_no = 31`;
+  }
   ok(errs.length === 0, "no page errors" + (errs.length ? " " + errs[0] : ""));
   await db`delete from inv_parcels where order_id like 'FX%'`; await db`delete from inv_alternates where alt_sku like 'FX-%'`; await db`delete from inv_order_format`; await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
   console.log(`\n${pass} passed, ${fail} failed`); await b.close(); await db.end(); process.exit(fail ? 1 : 0);

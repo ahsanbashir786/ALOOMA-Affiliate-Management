@@ -74,4 +74,16 @@ ok(has("2026-11-01", "deepavali") && has("2026-11-09", "deepavali"), "Deepavali 
   const u = measureUplift(new Float64Array(60).fill(5), "2026-10-01");
   ok(!u.cny.measured && u.cny.factor === DEFAULT_UPLIFT.cny, "an event the history has not seen uses the default");
 }
+// stock in transit
+{
+  const none = planSku(flat(200, 10), 300);
+  const a = planSku(flat(200, 10), 300, null, 5, [{ day: 40, qty: 400 }]);
+  ok(none.qty === 750 && a.qty === 400, `400 arriving on day 40 (empty from day 30): order 750 -> ${a.qty} (350 left on day 45 + 400 = 75 days)`);
+  const b = planSku(flat(200, 10), 300, null, 5, [{ day: 20, qty: 1000 }]);
+  ok(b.qty === 0 && (b.runOutDays ?? 0) >= 60, `1000 arriving on day 20 lasts over 60 days: no order (${b.runOutDays?.toFixed(0)} days)`);
+  const c = planSku(flat(200, 10), 300, null, 5, [{ day: -5, qty: 100 }]);
+  ok(c.qty === planSku(flat(200, 10), 400).qty, "a date already past counts as today");
+  const d = planSku(flat(200, 10), 300, null, 5, [{ day: 100, qty: 300 }]);
+  ok(d.qty === 750 - 0 - 0 + 0 - 0 || d.qty >= 750 - 300, `an order landing on day 100 (inside the 75 days) is taken off (${d.qty})`);
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

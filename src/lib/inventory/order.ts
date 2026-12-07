@@ -18,9 +18,9 @@ export type Plan = { qty: number; runOutDays: number | null; demand: number };
 
 /**
  * `series[i]` = net pieces sold on day i, the last index being today (today is not used: it is not finished). `sellable` = stock on the shelf now.
- * `peak[i]` = the peak-day multiplier of day i (also for the coming days: index n-1 is today); without it every day is normal. `pack` = pieces to round up to.
+ * `arrivals` = stock in transit (days from today, pieces). `peak[i]` = the peak-day multiplier of day i (also for the coming days: index n-1 is today); without it every day is normal. `pack` = pieces to round up to.
  */
-export function planSku(series: ArrayLike<number>, sellable: number, peak?: ArrayLike<number> | null, pack = 5): Plan {
+export function planSku(series: ArrayLike<number>, sellable: number, peak?: ArrayLike<number> | null, pack = 5, arrivals: { day: number; qty: number }[] = []): Plan {
   const n = series.length, y = n - 2; // yesterday
   const pk = (i: number) => (peak && peak[i] > 0 ? peak[i] : 1);
   const P = new Float64Array(n + 1);
@@ -36,18 +36,24 @@ export function planSku(series: ArrayLike<number>, sellable: number, peak?: Arra
   const today = n - 1;
   const rate = (d: number) => base * tf * pk(today + d);
   const have = Math.max(0, sellable);
-  let cum = 0, runOut: number | null = null, demand = 0, atArrival = 0;
+  // Stock in transit lands at the start of its expected day (a date already past counts as today).
+  const arrAt = new Float64Array(MAX_DAYS);
+  for (const x of arrivals) if (x.qty > 0) arrAt[Math.min(MAX_DAYS - 1, Math.max(0, Math.floor(x.day)))] += x.qty;
+  let s = have, cum = 0, cumLead = 0, left = 0, window = 0, runOut: number | null = null, demand = 0;
   for (let d = 0; d < MAX_DAYS; d++) {
     const r = rate(d);
-    if (runOut === null && cum + r >= have) runOut = r > 0 ? d + (have - cum) / r : d;
+    s += arrAt[d];
+    if (runOut === null && s - r <= 1e-9) runOut = r > 0 ? d + Math.max(0, s) / r : d;
+    s = Math.max(0, s - r); // an empty shelf sells nothing
     cum += r;
-    if (d + 1 === LEAD_DAYS) atArrival = cum;
-    if (d + 1 === HORIZON) demand = cum;
+    if (d + 1 === LEAD_DAYS) { left = s; cumLead = cum; }
+    if (d >= LEAD_DAYS && d < HORIZON) window += arrAt[d];
+    if (d + 1 === HORIZON) demand = cum - cumLead; // the sales of the 75 days after the order arrives
   }
   const days = runOut === null ? MAX_DAYS : runOut;
   if (days >= COVER_LIMIT) return { qty: 0, runOutDays: days, demand };
-  // What is left on the shelf when the order arrives (nothing if it runs out first), and the new stock must make that 75 days: the sales of the 75 days after arrival, minus what is left.
-  const need = Math.max(0, demand - atArrival - Math.max(0, have - atArrival));
+  // The new stock must make 75 days when it arrives: those days' sales, minus what is left then and what else lands in that time.
+  const need = Math.max(0, demand - left - window);
   const step = pack > 0 ? pack : 5;
   return { qty: need > 1e-9 ? Math.ceil(need / step - 1e-9) * step : 0, runOutDays: days, demand };
 }

@@ -9,7 +9,7 @@ import { parseBundles } from "@/lib/inventory/bundles";
 import { parseAlternates } from "@/lib/inventory/alternates";
 import { parseOrderFormat } from "@/lib/inventory/order-format";
 
-export type UploadResult = { ok: true; file: string; rows: number; orders: number[]; replaced: number; skipped: { row: number; why: string }[]; pieces: number } | { error: string };
+export type UploadResult = { ok: true; file: string; rows: number; orders: number[]; replaced: number; cleared: number[]; skipped: { row: number; why: string }[]; pieces: number } | { error: string };
 
 /** Upload purchases: one row per SKU per purchase order. An order number that is already saved is replaced by the rows in the file (so the same file can be uploaded again safely). */
 export async function uploadInbound(fd: FormData): Promise<UploadResult> {
@@ -29,10 +29,13 @@ export async function uploadInbound(fd: FormData): Promise<UploadResult> {
         select x.o, x.d::date, x.p, x.v, x.s, x.q, x.c, ${user.id}::uuid from jsonb_to_recordset(${JSON.stringify(chunk.map((r) => ({ o: r.orderNo, d: r.day, p: r.product, v: r.variation, s: r.sku, q: r.qty, c: r.unitCost })))}::jsonb) as x(o int, d text, p text, v text, s text, q int, c numeric)`);
     }
     await tx.execute(sql`insert into inv_uploads (file_name, row_count, order_nos, skipped, uploaded_by) values (${f.name.slice(0, 200)}, ${p.rows.length}, ${`{${orders.join(",")}}`}::int[], ${p.skipped.length}, ${user.id}::uuid)`);
-    return del.length;
+    // the same order number that was in transit has arrived: it leaves Inventory In Transit
+    const gone = (await tx.execute(sql`delete from inv_transit_orders where order_no in (${sql.join(orders.map((o) => sql`${o}`), sql`, `)}) returning order_no`)) as unknown as { order_no: number }[];
+    await tx.execute(sql`delete from inv_transit where order_no in (${sql.join(orders.map((o) => sql`${o}`), sql`, `)})`);
+    return { n: del.length, cleared: gone.map((x) => Number(x.order_no)).sort((a, b) => a - b) };
   });
   revalidatePath("/inventory", "layout");
-  return { ok: true, file: f.name, rows: p.rows.length, orders, replaced, skipped: p.skipped, pieces: p.rows.reduce((a, r) => a + r.qty, 0) };
+  return { ok: true, file: f.name, rows: p.rows.length, orders, replaced: replaced.n, cleared: replaced.cleared, skipped: p.skipped, pieces: p.rows.reduce((a, r) => a + r.qty, 0) };
 }
 
 export type BundleResult = { ok: true; file: string; sets: number; rows: number; sheets: number; skipped: { sheet: string; row: number; why: string }[] } | { error: string };
@@ -101,4 +104,53 @@ export async function uploadOrderFormat(fd: FormData): Promise<FormatResult> {
   });
   revalidatePath("/inventory", "layout");
   return { ok: true, file: f.name, count: p.rows.length, skipped: p.skipped };
+}
+
+export type TransitResult = { ok: true; file: string; orders: number[]; rows: number; pieces: number; replaced: number; alreadyInbound: number[]; skipped: { row: number; why: string }[] } | { error: string };
+
+/** Upload Inventory In Transit: the purchase file format, the Inbound Date column empty. An order number already in transit is replaced by the file's lines (its chosen date stays). An order number that is already inbound is not taken. */
+export async function uploadTransit(fd: FormData): Promise<TransitResult> {
+  const user = await requirePermission("stock");
+  const f = fd.get("file");
+  if (!(f instanceof File) || f.size === 0) return { error: "Choose the Excel file first." };
+  if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
+  const p = await parseInbound(Buffer.from(await f.arrayBuffer()), { transit: true });
+  if (p.error) return { error: p.error };
+  const nos = [...new Set(p.rows.map((r) => r.orderNo))];
+  if (!nos.length) return { error: "No usable rows in the file." };
+  const list = sql.join(nos.map((o) => sql`${o}`), sql`, `);
+  const already = ((await db.execute(sql`select distinct order_no from inv_inbound where order_no in (${list})`)) as unknown as { order_no: number }[]).map((x) => Number(x.order_no));
+  const rows = p.rows.filter((r) => !already.includes(r.orderNo)), orders = [...new Set(rows.map((r) => r.orderNo))].sort((a, b) => a - b);
+  if (!rows.length) return { error: `Order ${already.join(", ")} ${already.length > 1 ? "are" : "is"} already in the purchases (inbound), so nothing is in transit.` };
+  const replaced = await db.transaction(async (tx) => {
+    const ol = sql.join(orders.map((o) => sql`${o}`), sql`, `);
+    const del = (await tx.execute(sql`delete from inv_transit where order_no in (${ol}) returning id`)) as unknown as unknown[];
+    await tx.execute(sql`insert into inv_transit (order_no, product, variation, sku, qty, unit_cost, uploaded_by)
+      select x.o, x.p, x.v, x.s, x.q, x.c, ${user.id}::uuid from jsonb_to_recordset(${JSON.stringify(rows.map((r) => ({ o: r.orderNo, p: r.product, v: r.variation, s: r.sku, q: r.qty, c: r.unitCost })))}::jsonb) as x(o int, p text, v text, s text, q int, c numeric)`);
+    await tx.execute(sql`insert into inv_transit_orders (order_no, file_name) select x::int, ${f.name.slice(0, 200)} from unnest(${`{${orders.join(",")}}`}::int[]) as x
+      on conflict (order_no) do update set file_name = excluded.file_name, uploaded_at = now()`);
+    return del.length;
+  });
+  revalidatePath("/inventory", "layout");
+  return { ok: true, file: f.name, orders, rows: rows.length, pieces: rows.reduce((a, r) => a + r.qty, 0), replaced, alreadyInbound: already, skipped: p.skipped };
+}
+
+/** The expected inbound date of one in-transit order ("" clears it). */
+export async function setTransitDate(orderNo: number, day: string): Promise<{ ok: true } | { error: string }> {
+  await requirePermission("stock");
+  if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return { error: "Choose a date." };
+  await db.execute(sql`update inv_transit_orders set expected_date = ${day || null}::date where order_no = ${orderNo}`);
+  revalidatePath("/inventory", "layout");
+  return { ok: true };
+}
+
+/** Take one order out of Inventory In Transit (it was cancelled, or uploaded by mistake). */
+export async function removeTransit(orderNo: number): Promise<{ ok: true }> {
+  await requirePermission("stock");
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`delete from inv_transit where order_no = ${orderNo}`);
+    await tx.execute(sql`delete from inv_transit_orders where order_no = ${orderNo}`);
+  });
+  revalidatePath("/inventory", "layout");
+  return { ok: true };
 }

@@ -30,7 +30,8 @@ const dayOf = (v: string | number | Date | null): string | null => {
   return null;
 };
 
-export async function parseInbound(buf: ArrayBuffer | Buffer): Promise<ParsedInbound> {
+/** `transit`: stock still on the way. The same file, but the Inbound Date column is empty (or missing): it is chosen on the screen instead. */
+export async function parseInbound(buf: ArrayBuffer | Buffer, opts: { transit?: boolean } = {}): Promise<ParsedInbound> {
   const wb = new ExcelJS.Workbook();
   try { await wb.xlsx.load(buf as ArrayBuffer); } catch { return { rows: [], skipped: [], error: "This is not an Excel (.xlsx) file." }; }
   const ws = wb.worksheets[0];
@@ -38,20 +39,20 @@ export async function parseInbound(buf: ArrayBuffer | Buffer): Promise<ParsedInb
   const head = (ws.getRow(1).values as ExcelJS.CellValue[]).slice(1).map((v) => String(cellVal(v) ?? "").trim().toLowerCase());
   const at = (name: string) => head.indexOf(name.toLowerCase()) + 1;
   const col = Object.fromEntries(COLUMNS.map((c) => [c, at(c)])) as Record<(typeof COLUMNS)[number], number>;
-  const missing = COLUMNS.filter((c) => !col[c]);
+  const missing = COLUMNS.filter((c) => !col[c] && !(opts.transit && c === "Inbound Date"));
   if (missing.length) return { rows: [], skipped: [], error: `Missing column${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}. The first row must have: ${COLUMNS.join(", ")}.` };
   const rows: InboundRow[] = [], skipped: SkippedRow[] = [];
   ws.eachRow({ includeEmpty: false }, (r, n) => {
     if (n === 1) return;
-    const g = (c: (typeof COLUMNS)[number]) => cellVal(r.getCell(col[c]).value);
+    const g = (c: (typeof COLUMNS)[number]) => (col[c] ? cellVal(r.getCell(col[c]).value) : null);
     const sku = normSku(g("SKU")), qty = Number(g("Inbound Qty")), cost = Number(g("Landing Cost (RM)")), order = Number(g("Order No")), day = dayOf(g("Inbound Date"));
     if (!sku && g("Inbound Qty") == null) return; // a blank line
     if (!sku) return void skipped.push({ row: n, why: "no SKU" });
     if (!Number.isInteger(order) || order < 0) return void skipped.push({ row: n, why: "no order number" });
-    if (!day) return void skipped.push({ row: n, why: "no inbound date (it cannot be used until it has one)" });
+    if (!day && !opts.transit) return void skipped.push({ row: n, why: "no inbound date (it cannot be used until it has one)" });
     if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) return void skipped.push({ row: n, why: "quantity is not a whole number above 0" });
     if (!Number.isFinite(cost) || cost < 0) return void skipped.push({ row: n, why: "landing cost is not a number" });
-    rows.push({ orderNo: order, day, product: String(g("Product Name") ?? "").trim(), variation: String(g("Variation") ?? "").trim(), sku, qty, unitCost: cost });
+    rows.push({ orderNo: order, day: day ?? "", product: String(g("Product Name") ?? "").trim(), variation: String(g("Variation") ?? "").trim(), sku, qty, unitCost: cost });
   });
   return { rows, skipped };
 }
