@@ -224,6 +224,24 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   ok(wmv.worksheets[0].rowCount === 1 + mvt.length && wmv.worksheets[0].getRow(1).getCell(2).value === "Type", "Stock Movement export has the same rows as the screen");
   await p.goto(`${URL0}?from=${add(D, 9)}&to=${add(D, 10)}`, { waitUntil: "networkidle" });
   ok(((await p.locator("[data-testid=mv-row]").allInnerTexts()).length) > 0 && (await p.getByTestId("mv-search-go").count()) === 1, "Stock Movement follows the selected dates and has a search icon");
+  // 4c. Inventory Order: as at today, not by the calendar; search, dropdown, export
+  const io1 = await (async () => { await p.goto(`${URL0}?size=all`, { waitUntil: "networkidle" }); return (await p.locator("[data-testid=io-row]").allInnerTexts()).join("|"); })();
+  const io2 = await (async () => { await p.goto(`${URL0}?size=all&from=2025-02-01&to=2025-03-01`, { waitUntil: "networkidle" }); return (await p.locator("[data-testid=io-row]").allInnerTexts()).join("|"); })();
+  ok(io1 === io2, "Inventory Order does not change with the calendar");
+  const ioRows = await p.locator("[data-testid=io-row]").count();
+  ok((await p.getByTestId("io-search-go").count()) === 1 && (await p.getByTestId("io-export").count()) === 1 && (await p.getByTestId("io-table").locator("thead").innerText()).replace(/\s+/g, " ").trim().toLowerCase() === "product variation sku quantity", "Inventory Order has Product, Variation, SKU, Quantity, a search icon and Export");
+  if (ioRows > 0) {
+    const sk = await p.locator("[data-testid=io-row]").first().getAttribute("data-sku");
+    const qty = num(await p.locator("[data-testid=io-row]").first().locator("[data-k=qty]").innerText());
+    ok(qty > 0 && qty % 5 === 0, `Inventory Order quantity is a positive multiple of 5 (${sk}: ${qty})`);
+    await p.getByTestId("io-search").click();
+    ok((await p.locator("[data-testid=io-search-opt]").count()) >= 1, "Inventory Order search has the SKU dropdown");
+    await p.getByTestId("io-search").fill(sk); await p.getByTestId("io-search-go").click(); await p.waitForURL(/iq=/);
+    ok((await p.locator("[data-testid=io-row]").count()) === 1, "searching a SKU in Inventory Order shows just that SKU");
+    const [di] = await Promise.all([p.waitForEvent("download"), p.getByTestId("io-export").click()]);
+    await di.saveAs(fp); const wio = new (require("exceljs").Workbook)(); await wio.xlsx.readFile(fp);
+    ok(wio.worksheets[0].rowCount === 2 && wio.worksheets[0].getRow(1).getCell(4).value === "Quantity" && wio.worksheets[0].getRow(2).getCell(3).value === sk, "Inventory Order export has the same rows as the screen");
+  } else ok(true, "Inventory Order: nothing to order on this test data (checked the layout only)");
   // 5. Paging, filter
   await p.goto(`${URL0}?size=10`, { waitUntil: "networkidle" });
   ok((await p.locator("[data-testid=sm-row]").count()) === 10 && (await p.getByTestId("pager").count()) > 0, "paging: 10 per page with pager");

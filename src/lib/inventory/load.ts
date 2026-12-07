@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { dayKL, addDaysISO, daysBetweenISO } from "@/lib/time";
 import { LIFETIME_FROM } from "@/lib/range";
+import { planSku } from "./order";
 import { cover, stockOf, traceSku, type Inbound, type Move, type Source } from "./fifo";
 import { expandSku, resolveSku, type Alternates, type Bundles } from "./sku";
 
@@ -258,4 +259,47 @@ export async function movementRows(from: string | null, to: string, today: strin
 export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
   const t = asParent(q, alts).toLowerCase();
   return t ? rows.filter((x) => x.sku.toLowerCase() === t || `${x.sku} ${x.product} ${x.variation} ${x.order}`.toLowerCase().includes(t)) : rows;
+};
+
+export type OrderRow = { sku: string; product: string; variation: string; qty: number };
+
+/**
+ * Inventory Order: what to order now, as at today (no calendar). Net pieces sold per day over the whole order history (a piece that came back from a
+ * cancel, a failed delivery or a return is not demand) feed the forecast in order.ts; stock is the sellable stock today.
+ */
+export async function orderPlan(today: string): Promise<OrderRow[]> {
+  const [bundles, alts, parcels] = await Promise.all([loadBundles(), loadAlternates(), loadParcels()]);
+  const seen = { bundleLines: 0 };
+  const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen, parcels)]);
+  const tidy = (t: string) => t.replace(/\bwaterproof\b/gi, "Waterproof");
+  const names = new Map<string, { product: string; variation: string }>();
+  for (const i of inbound) if (!names.has(i.sku) || i.product) names.set(i.sku, { product: tidy(i.product), variation: tidy(i.variation) });
+  const inb: Inbound[] = inbound.map((i) => ({ sku: i.sku, day: i.day, qty: i.qty, unit: i.unit, order: i.order }));
+  const inBy = new Map<string, Inbound[]>(), mvBy = new Map<string, Move[]>();
+  for (const i of inb) (inBy.get(i.sku) ?? inBy.set(i.sku, []).get(i.sku)!).push(i);
+  for (const m of mv.moves) (mvBy.get(m.sku) ?? mvBy.set(m.sku, []).get(m.sku)!).push(m);
+  const days = mv.moves.map((m) => m.day).filter((d) => d <= today).sort();
+  const start = days[0] ?? today, n = daysBetweenISO(start, today) + 1;
+  const out: OrderRow[] = [];
+  for (const [sku, list] of inBy) {
+    const moves = mvBy.get(sku) ?? [];
+    // net pieces per sale day: what was sold on an order minus what came back from it
+    const sold = new Map<string, { day: string; qty: number }>(), back = new Map<string, number>();
+    for (const m of moves) {
+      if (m.day > today) continue;
+      if (m.kind === "sale") { const s = sold.get(m.ref); sold.set(m.ref, { day: s ? (s.day < m.day ? s.day : m.day) : m.day, qty: (s?.qty ?? 0) + m.qty }); }
+      else if (m.kind === "restock" || m.kind === "fd" || m.kind === "cr") back.set(m.ref, (back.get(m.ref) ?? 0) + m.qty);
+    }
+    const series = new Float64Array(n);
+    for (const [ref, s] of sold) { const net = Math.max(0, s.qty - (back.get(ref) ?? 0)); if (net) series[daysBetweenISO(start, s.day)] += net; }
+    const r = stockOf(sku, list, moves, today);
+    const p = planSku(series, r.stock + r.fd + r.cr);
+    if (p.qty > 0) { const nm = names.get(sku)!; out.push({ sku, product: nm.product, variation: nm.variation, qty: p.qty }); }
+  }
+  return out;
+}
+
+export const filterOrder = (rows: OrderRow[], q: string, alts?: Alternates) => {
+  const t = asParent(q, alts).toLowerCase();
+  return t ? rows.filter((x) => x.sku.toLowerCase() === t || `${x.sku} ${x.product} ${x.variation}`.toLowerCase().includes(t)) : rows;
 };

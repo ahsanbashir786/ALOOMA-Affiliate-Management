@@ -7,7 +7,7 @@ import { DatesPicker } from "@/components/ui/range-picker";
 import { Pagination } from "@/components/ui/pagination";
 import { UploadInbound } from "@/components/inventory/upload-inbound";
 import { SkuSearch } from "@/components/inventory/sku-search";
-import { filterMoves, filterRows, loadAlternates, movementRows, stockReport } from "@/lib/inventory/load";
+import { filterMoves, filterOrder, filterRows, loadAlternates, movementRows, orderPlan, stockReport } from "@/lib/inventory/load";
 import { pageOf, sizeFrom } from "@/lib/paging";
 import { addDaysISO, fmtDayLabel, todayKL } from "@/lib/time";
 import { fmtInt, fmtRM } from "@/lib/utils";
@@ -35,7 +35,12 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
   const moves = filterMoves(await movementRows(from, to, today), mq, alts);
   const msize = sizeFrom(sp, 20, "msize");
   const mg = pageOf(moves, Number(one(sp.mpage)) || 1, msize);
-  const keep = { from: one(sp.from), to: one(sp.to), q: qs || undefined, need: need ? "yes" : undefined, size: one(sp.size), mq: mq || undefined, msize: one(sp.msize) };
+  const iq = (one(sp.iq) ?? "").trim();
+  const plan = await orderPlan(today); // as at today: the calendar does not change it
+  const ilist = filterOrder(plan, iq, alts);
+  const isize = sizeFrom(sp, 20, "isize");
+  const ig = pageOf(ilist, Number(one(sp.ipage)) || 1, isize);
+  const keep = { from: one(sp.from), to: one(sp.to), q: qs || undefined, need: need ? "yes" : undefined, size: one(sp.size), mq: mq || undefined, msize: one(sp.msize), iq: iq || undefined, isize: one(sp.isize) };
   const c = r.check, t = r.totals;
 
   return (
@@ -113,6 +118,29 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               </table>
             </div>
             <Pagination page={mg.page} pages={mg.pages} total={moves.length} pageSize={mg.pageSize} size={msize} hrefFor={(p) => href("/inventory/stock-movement", { ...keep, mpage: p })} sizeHrefFor={(z) => href("/inventory/stock-movement", { ...keep, msize: String(z), mpage: undefined })} />
+          </Card>
+          <Card>
+            <CardHeader title="Inventory Order" action={
+              <div className="flex flex-wrap items-center gap-2">
+                <SkuSearch value={iq} param="iq" testId="io-search" placeholder="Search Or Choose SKU / Product" options={plan.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} keep={{ ...keep, iq: undefined, ipage: undefined }} />
+                <a href={href("/inventory/stock-movement/order-export", { iq: iq || undefined })} data-testid="io-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
+              </div>} />
+            <p className="px-5 pb-2 text-[13px] text-ink-3" data-testid="io-note">As at today, whatever dates are chosen above. Stock lasting under 60 days is ordered; the order arrives 45 days later and covers the next 60 days after that, following the sales trend of the whole order history.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] border-collapse" data-testid="io-table">
+                <thead><tr><Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Quantity</Th></tr></thead>
+                <tbody>
+                  {ig.rows.map((x) => (
+                    <tr key={x.sku} data-testid="io-row" data-sku={x.sku}>
+                      <Td className="max-w-[260px] truncate" title={x.product}>{x.product}</Td><Td className="max-w-[160px] truncate" title={x.variation}>{x.variation}</Td>
+                      <Td className="font-mono text-[12px]">{x.sku}</Td><Td align="right" className="font-semibold" data-k="qty">{fmtInt(x.qty)}</Td>
+                    </tr>
+                  ))}
+                  {!ig.rows.length && <tr><Td colSpan={4} className="py-8 text-center text-ink-3">{iq ? "Nothing matches." : "Nothing to order right now."}</Td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <Pagination page={ig.page} pages={ig.pages} total={ilist.length} pageSize={ig.pageSize} size={isize} hrefFor={(p) => href("/inventory/stock-movement", { ...keep, ipage: p })} sizeHrefFor={(z) => href("/inventory/stock-movement", { ...keep, isize: String(z), ipage: undefined })} />
           </Card>
           <details className="rounded-xl border border-line bg-surface px-5 py-3 text-[13px] text-ink-2" data-testid="sm-check">
             <summary className="cursor-pointer font-medium text-ink">Data Check</summary>
