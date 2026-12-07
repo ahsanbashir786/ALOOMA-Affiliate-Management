@@ -74,6 +74,13 @@ export async function shopeeParcelCheck(ids: string[] = []): Promise<Step[]> {
       return [`logistics_status=${r.logistics_status ?? "(none)"}`, `newest step=${gist(ev[0]?.description ?? "(no steps)")}`];
     });
   }
+  if (ids.length) {
+    // Typed IDs can be orders or return request IDs: ask for the returns of each as an order, and as a return request.
+    for (const id of ids) {
+      await step(steps, `Returns of order ${id}: status, reason, return parcel`, async () => (await shopeeCall<{ return?: unknown[] }>("/api/v2/returns/get_return_list", { query: { order_sn: id, page_size: 20, page_no: 0 } })).return ?? []);
+      await step(steps, `Return request ${id}: detail (return parcel status)`, () => shopeeCall("/api/v2/returns/get_return_detail", { query: { return_sn: id } }));
+    }
+  }
   await step(steps, "Failed delivery: order detail (order status, parcel status)", () => shopeeCall("/api/v2/order/get_order_detail", { query: { order_sn_list: failed.join(","), response_optional_fields: "cancel_reason,package_list" } }));
   for (const o of failed.slice(0, 3)) await step(steps, "Failed delivery: tracking steps of the courier", () => shopeeCall("/api/v2/logistics/get_tracking_info", { query: { order_sn: o } }));
   await step(steps, "Returns and failed deliveries: return list (status, reason, return parcel)", async () => {
