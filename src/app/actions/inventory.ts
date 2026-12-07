@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePermission } from "@/lib/auth";
 import { parseInbound } from "@/lib/inventory/parse";
+import { parseBundles } from "@/lib/inventory/bundles";
 
 export type UploadResult = { ok: true; file: string; rows: number; orders: number[]; replaced: number; skipped: { row: number; why: string }[]; pieces: number } | { error: string };
 
@@ -30,4 +31,26 @@ export async function uploadInbound(fd: FormData): Promise<UploadResult> {
   });
   revalidatePath("/inventory", "layout");
   return { ok: true, file: f.name, rows: p.rows.length, orders, replaced, skipped: p.skipped, pieces: p.rows.reduce((a, r) => a + r.qty, 0) };
+}
+
+export type BundleResult = { ok: true; file: string; sets: number; rows: number; sheets: number; skipped: { sheet: string; row: number; why: string }[] } | { error: string };
+
+/** Upload bundles: every set in the file is replaced by the file's version of it (others stay), so files can come one by one. */
+export async function uploadBundles(fd: FormData): Promise<BundleResult> {
+  const user = await requirePermission("stock");
+  const f = fd.get("file");
+  if (!(f instanceof File) || f.size === 0) return { error: "Choose the Excel file first." };
+  if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
+  const p = await parseBundles(Buffer.from(await f.arrayBuffer()));
+  if (p.error) return { error: p.error };
+  if (!p.rows.length) return { error: "No sets found in the file." };
+  const sets = [...new Set(p.rows.map((r) => r.setSku))];
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`delete from inv_bundles where set_sku in (select jsonb_array_elements_text(${JSON.stringify(sets)}::jsonb))`);
+    await tx.execute(sql`insert into inv_bundles (set_sku, part_sku, qty, set_name, variation)
+      select x.s, x.p, x.q, x.n, x.v from jsonb_to_recordset(${JSON.stringify(p.rows.map((r) => ({ s: r.setSku, p: r.part, q: r.qty, n: r.setName, v: r.variation })))}::jsonb) as x(s text, p text, q int, n text, v text)`);
+    await tx.execute(sql`insert into inv_bundle_uploads (file_name, set_count, row_count, uploaded_by) values (${f.name.slice(0, 200)}, ${sets.length}, ${p.rows.length}, ${user.id}::uuid)`);
+  });
+  revalidatePath("/inventory", "layout");
+  return { ok: true, file: f.name, sets: sets.length, rows: p.rows.length, sheets: p.sheets, skipped: p.skipped };
 }

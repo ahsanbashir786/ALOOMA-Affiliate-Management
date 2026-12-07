@@ -3,12 +3,13 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { dayKL, addDaysISO, daysBetweenISO } from "@/lib/time";
 import { cover, stockOf, type Inbound, type Move } from "./fifo";
-import { normSku } from "./parse";
+import { baseSku, expandSku, type Bundles } from "./sku";
 
 /**
  * Stock Movement: what is on the shelf, from the purchase file (inbound) and every TikTok and Shopee order.
  *
  * When an order takes stock out (the rules, in one place):
+ *  - SKUs: FBS- and SH- at the start of a SKU are dropped (FBS-QUILT-C-WH is QUILT-C-WH). A bundle SKU takes each of its parts out (WP-PP-WH-2PCS = 2 x WP-PP-WH); its returns put each part back.
  *  - TikTok: any order except UNPAID / ON_HOLD, from the day it is created (one line = one piece). Shopee: any order except UNPAID, from the day it is created.
  *  - Cancelled before it shipped: out on the day created, back to Stock on the day it was cancelled. (TikTok: no tracking number. Shopee: no shipping fee charged.)
  *  - Cancelled after it shipped = delivery failed: back as Failed Delivery on the day it was cancelled (the day the parcel came back).
@@ -24,6 +25,7 @@ export type Report = {
     firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null;
     units: { sold: number; cancelledBack: number; failedBack: number; returnedBack: number };
     unknown: { sku: string; units: number }[]; notYetStocked: number;
+    bundles: { sets: number; lines: number; lastUpload: { at: string; name: string | null; sets: number } | null };
   };
 };
 
@@ -34,7 +36,15 @@ const has = (v: unknown) => !!String(v ?? "").trim();
 type J = { seller_sku?: string; sku?: string; qty?: number; quantity?: number };
 const json = (v: unknown): J[] => { try { const x = typeof v === "string" ? JSON.parse(v) : v; return Array.isArray(x) ? x : []; } catch { return []; } };
 
-export async function loadMoves(): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
+export async function loadBundles(): Promise<Bundles> {
+  const r = await q<{ set_sku: string; part_sku: string; qty: number }>(sql`select set_sku, part_sku, qty from inv_bundles`);
+  const m: Bundles = new Map();
+  for (const x of r) (m.get(x.set_sku) ?? m.set(x.set_sku, []).get(x.set_sku)!).push({ part: x.part_sku, qty: Number(x.qty) });
+  return m;
+}
+
+export async function loadMoves(bundles: Bundles, seen: { bundleLines: number }): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
+  const put = (m: Map<string, number>, raw: unknown, n: number) => { for (const e of expandSku(raw, n, bundles)) { m.set(e.sku, (m.get(e.sku) ?? 0) + e.qty); if (e.bundle) seen.bundleLines++; } };
   const moves: Move[] = [];
   let firstTikTok: string | null = null, firstShopee: string | null = null, lastOrderDay: string | null = null;
   const note = (d: string, shopee: boolean) => { if (shopee) { if (!firstShopee || d < firstShopee) firstShopee = d; } else if (!firstTikTok || d < firstTikTok) firstTikTok = d; if (!lastOrderDay || d > lastOrderDay) lastOrderDay = d; };
@@ -46,7 +56,7 @@ export async function loadMoves(): Promise<{ moves: Move[]; firstTikTok: string 
     const st = String(o.status ?? "").toUpperCase();
     if (NOT_OUT_TT.has(st)) continue;
     const count = new Map<string, number>();
-    for (const l of json(o.lines)) { const s = normSku(l.seller_sku); if (s) count.set(s, (count.get(s) ?? 0) + 1); }
+    for (const l of json(o.lines)) put(count, l.seller_sku, 1);
     const cDay = dayKL(o.created_at), uDay = dayKL(o.updated_at ?? o.created_at);
     note(cDay, false);
     const ref = `tt:${o.order_id}`;
@@ -62,7 +72,7 @@ export async function loadMoves(): Promise<{ moves: Move[]; firstTikTok: string 
     const st = String(o.status ?? "").toUpperCase();
     if (NOT_OUT_SP.has(st)) continue;
     const count = new Map<string, number>();
-    for (const i of json(o.items)) { const s = normSku(i.sku), n = Number(i.qty ?? i.quantity ?? 0); if (s && n > 0) count.set(s, (count.get(s) ?? 0) + n); }
+    for (const i of json(o.items)) { const n = Number(i.qty ?? i.quantity ?? 0); if (n > 0) put(count, i.sku, n); }
     const cDay = dayKL(o.created_at), uDay = dayKL(o.remote_updated_at ?? o.created_at);
     note(cDay, true);
     const ref = `sp:${o.order_sn}`;
@@ -80,7 +90,7 @@ export async function loadMoves(): Promise<{ moves: Move[]; firstTikTok: string 
   for (const r of ttr) {
     const ref = `tt:${r.order_id}`; if (failed.has(ref) || !r.at) continue;
     const count = new Map<string, number>();
-    for (const l of json(r.skus)) { const s = normSku(l.seller_sku); if (s) count.set(s, (count.get(s) ?? 0) + 1); }
+    for (const l of json(r.skus)) put(count, l.seller_sku, 1);
     for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: "cr", ref });
   }
   const spr = await q<{ order_sn: string; items: unknown; at: string }>(sql`
@@ -88,7 +98,7 @@ export async function loadMoves(): Promise<{ moves: Move[]; firstTikTok: string 
   for (const r of spr) {
     const ref = `sp:${r.order_sn}`; if (failed.has(ref) || !r.at) continue;
     const count = new Map<string, number>();
-    for (const i of json(r.items)) { const s = normSku(i.sku), n = Number(i.qty ?? 0); if (s && n > 0) count.set(s, (count.get(s) ?? 0) + n); }
+    for (const i of json(r.items)) { const n = Number(i.qty ?? 0); if (n > 0) put(count, i.sku, n); }
     for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: "cr", ref });
   }
   return { moves, firstTikTok, firstShopee, lastOrderDay };
@@ -97,11 +107,13 @@ export async function loadMoves(): Promise<{ moves: Move[]; firstTikTok: string 
 export async function loadInbound() {
   const r = await q<{ order_no: number; day: string; product: string | null; variation: string | null; sku: string; qty: number; unit: string }>(sql`
     select order_no, to_char(inbound_date, 'YYYY-MM-DD') as day, product, variation, sku, qty, unit_cost::text as unit from inv_inbound order by inbound_date, order_no, id`);
-  return r.map((x) => ({ order: x.order_no, day: x.day, product: x.product ?? "", variation: x.variation ?? "", sku: normSku(x.sku), qty: Number(x.qty), unit: Number(x.unit) }));
+  return r.map((x) => ({ order: x.order_no, day: x.day, product: x.product ?? "", variation: x.variation ?? "", sku: baseSku(x.sku), qty: Number(x.qty), unit: Number(x.unit) }));
 }
 
 export async function stockReport(from: string | null, to: string, today: string): Promise<Report> {
-  const [inbound, mv] = await Promise.all([loadInbound(), loadMoves()]);
+  const bundles = await loadBundles();
+  const seen = { bundleLines: 0 };
+  const [inbound, mv] = await Promise.all([loadInbound(), loadMoves(bundles, seen)]);
   const asOf = to > today ? today : to;
   const win = from && daysBetweenISO(from, asOf) + 1 >= 7 ? { from, to: asOf } : { from: addDaysISO(asOf, -29), to: asOf };
   const windowDays = daysBetweenISO(win.from, win.to) + 1;
@@ -134,12 +146,14 @@ export async function stockReport(from: string | null, to: string, today: string
   }
   for (const r of rows) notYet += r.short;
   const up = (await q<{ at: string; file_name: string | null; row_count: number; skipped: number }>(sql`select uploaded_at::text as at, file_name, row_count, skipped from inv_uploads order by id desc limit 1`))[0];
+  const bu = (await q<{ at: string; file_name: string | null; set_count: number }>(sql`select uploaded_at::text as at, file_name, set_count from inv_bundle_uploads order by id desc limit 1`))[0];
   return {
     asOf, window: win, windowDays, rows, totals: t,
     check: {
       firstInbound: inbound[0]?.day ?? null, lastInbound: inbound[inbound.length - 1]?.day ?? null, inboundRows: inbound.length, inboundOrders: new Set(inbound.map((i) => i.order)).size,
       lastUpload: up ? { at: up.at, name: up.file_name, rows: up.row_count, skipped: up.skipped } : null,
       firstTikTok: mv.firstTikTok, firstShopee: mv.firstShopee, lastOrderDay: mv.lastOrderDay, units,
+      bundles: { sets: bundles.size, lines: seen.bundleLines, lastUpload: bu ? { at: bu.at, name: bu.file_name, sets: bu.set_count } : null },
       unknown: [...unk].map(([sku, units]) => ({ sku, units })).sort((a, b) => b.units - a.units), notYetStocked: notYet,
     },
   };

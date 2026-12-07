@@ -83,6 +83,29 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const cov = (e.stock + e.fd + e.cr) / (8 / 30);
   ok(r.cover === "–" || Math.abs(num(r.cover) - cov) <= 1, `Coverage Days ${r.cover} ≈ ${cov.toFixed(1)}`);
   ok(r.order === (cov < 60 ? "Yes" : "No"), `Stock Order is ${r.order} for ${cov.toFixed(0)} days (rule: Yes under 60)`);
+  // 3a. The three real bundle files, one by one
+  await p.goto(URL0, { waitUntil: "networkidle" });
+  for (const f of (process.env.BUNDLES || "").split(",").filter(Boolean)) { await p.setInputFiles("[data-testid=inv-bfile]", f); await p.waitForFunction(() => /Saved \d+ bundles/.test(document.querySelector("[data-testid=inv-bresult]")?.textContent ?? "") , null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(800); }
+  const [bs] = await db`select count(distinct set_sku)::int n from inv_bundles where set_sku not like 'FX-%'`;
+  ok(!process.env.BUNDLES || bs.n === 146, `three real bundle files uploaded one by one: ${bs.n} sets saved (72 + 72 + 2)`);
+  // 3b. Alternate SKU (FBS-, SH-) and bundles
+  const ExcelJS = require("exceljs"); const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("T");
+  ws.addRow(["Banner"]); ws.addRow(["Set Name", "Variation Name", "Set SKU", "Parent SKU (BOM)"]);
+  ws.addRow(["x", "y", "FX-" + X + "-2PCS", X]); ws.addRow(["x", "y", "FX-" + X + "-2PCS", X]);
+  const bf = "/tmp/claude-0/fx-bundle.xlsx"; await wb.xlsx.writeFile(bf);
+  await p.goto(URL0, { waitUntil: "networkidle" });
+  await p.setInputFiles("[data-testid=inv-bfile]", bf); await p.getByTestId("inv-bresult").waitFor({ timeout: 30000 });
+  ok(/Saved 1 bundles/.test(await p.getByTestId("inv-bresult").innerText()), "bundle upload: header on row 2 is found; repeated part rows count as 2");
+  const [bq] = await db`select qty from inv_bundles where set_sku = ${"FX-" + X + "-2PCS"} and part_sku = ${X}`;
+  ok(bq && bq.qty === 2, "bundle saved as 2 x " + X);
+  const before = (await rowAt(add(D, 10))).stock;
+  await sp("FX-S3", "COMPLETED", add(D, 8), add(D, 8), 0).catch(() => {});
+  await db`update shopee_orders set items = ${JSON.stringify([{ sku: "fbs-FX-" + X + "-2pcs", qty: 3 }])}::jsonb where order_sn = 'FX-S3'`;
+  await db`insert into tt_orders (order_id, status, created_at, updated_at, tracking_number, lines) values ('FX-T6', 'COMPLETED', ${ts(add(D, 8))}::text::timestamptz, ${ts(add(D, 8))}::text::timestamptz, 'TRK6', ${JSON.stringify([{ seller_sku: "SH-" + X }])}::jsonb)`;
+  const after = (await rowAt(add(D, 10))).stock;
+  ok(before - after === 7, `FBS-bundle x3 (= 6 pcs) + SH- alternate x1 take 7 pcs from ${X}: ${before} → ${after}`);
+  await p.goto(`${URL0}?size=all&to=${add(D, 10)}`, { waitUntil: "networkidle" });
+  ok(/Bundles: \d+ bundle SKUs saved/.test(await p.getByTestId("sm-bundles").textContent()), "Data Check line counts the saved bundles");
   // 4. Tiles equal the table
   await p.goto(`${URL0}?size=all&to=${add(D, 10)}&from=${add(D, -19)}`, { waitUntil: "networkidle" });
   const sums = await p.$$eval("[data-testid=sm-row]", (rs) => ({ s: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=sellable]").innerText.replace(/[^0-9\-]/g, "")), 0), v: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=value]").innerText.replace(/[^0-9.\-]/g, "")), 0) }));
@@ -101,6 +124,6 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const oks = await p.$$eval("[data-testid=sm-row] [data-k=order]", (x) => x.map((y) => y.innerText.trim()));
   ok(oks.length > 0 && oks.every((v) => v === "Yes") && (await p.locator(`[data-sku="${X}"]`).count()) === 1, `filter Stock Order: Yes shows only Yes rows (${oks.length}), incl. the fast-selling fixture SKU`);
   ok(errs.length === 0, "no page errors" + (errs.length ? " " + errs[0] : ""));
-  await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
+  await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
   console.log(`\n${pass} passed, ${fail} failed`); await b.close(); await db.end(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });
