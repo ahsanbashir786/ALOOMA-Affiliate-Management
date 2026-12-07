@@ -1,0 +1,106 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+// Inventory Sales And PNL › Stock Movement. Needs the app on :3100, migrated test DB, DATABASE_URL, and XLSX=path to the purchase file.
+// Fixture orders for one real SKU from the file are checked against a separate, simple lot-by-lot calculation written here.
+const { chromium } = require("playwright");
+const postgres = require("postgres");
+const BASE = "http://localhost:3100", URL0 = `${BASE}/inventory/stock-movement`;
+const db = postgres(process.env.DATABASE_URL, { prepare: false, max: 1 });
+let pass = 0, fail = 0;
+const ok = (c, n) => { c ? pass++ : fail++; console.log((c ? "PASS  " : "FAIL  ") + n); };
+const add = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
+
+(async () => {
+  await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
+  const b = await chromium.launch(); const errs = [];
+  const p = await (await b.newContext({ viewport: { width: 1500, height: 1000 } })).newPage(); p.on("pageerror", (e) => errs.push(e.message));
+  await p.goto(BASE + "/login"); await p.fill("input[name=email]", "owner@test.local"); await p.fill("input[name=password]", "Passw0rd!test");
+  await Promise.all([p.waitForURL((u) => !/login/.test(u.pathname)), p.click("button[type=submit]")]);
+
+  // 1. Menu + upload
+  await p.goto(BASE + "/affiliate", { waitUntil: "networkidle" });
+  ok((await p.locator("nav a[href='/inventory/stock-movement']").count()) > 0, "menu: Inventory Sales And PNL › Stock Movement exists");
+  await p.goto(URL0, { waitUntil: "networkidle" });
+  const up = async () => { await p.setInputFiles("[data-testid=inv-file]", process.env.XLSX); await p.getByTestId("inv-result").waitFor({ timeout: 60000 }); return p.getByTestId("inv-result").innerText(); };
+  const r1 = await up();
+  const [c1] = await db`select count(*)::int c, coalesce(sum(qty),0)::int q, count(distinct order_no)::int o from inv_inbound`;
+  ok(/Saved 779 rows/.test(r1) && c1.c === 779 && c1.o === 31, `upload: 779 rows from 31 orders saved (${r1.split("\n")[0]})`);
+  ok(/Skipped 2/.test(r1) && /no inbound date|date/i.test(r1), "upload: the 2 undated rows are reported, not silently dropped");
+  await up(); const [c2] = await db`select count(*)::int c, coalesce(sum(qty),0)::int q from inv_inbound`;
+  ok(c2.c === c1.c && c2.q === c1.q, "upload again: same file replaces, no doubling");
+
+  // 2. Fixtures on one SKU with two inbound layers
+  const lay = await db`select sku from inv_inbound group by sku having count(distinct inbound_date) >= 2 and sum(qty) >= 60 order by sku`;
+  let X = null, L = null;
+  for (const { sku } of lay) {
+    const [u] = await db`select (select count(*) from tt_orders where lines::text ilike ${"%" + sku + "%"})::int a, (select count(*) from shopee_orders where items::text ilike ${"%" + sku + "%"})::int s`;
+    if (u.a + u.s === 0) { X = sku; break; }
+  }
+  L = await db`select to_char(inbound_date,'YYYY-MM-DD') d, qty::int q, unit_cost::float8 u, product, variation from inv_inbound where sku = ${X} order by inbound_date, order_no, id`;
+  const d2 = L[L.length - 1].d, D = add(d2, 1);
+  const [{ today }] = await db`select to_char(now() at time zone 'Asia/Kuala_Lumpur','YYYY-MM-DD') today`;
+  ok(!!X && add(D, 10) <= today, `fixture SKU ${X}: ${L.length} inbound rows, last inbound ${d2}`);
+  const ts = (d) => `${d}T12:00:00+08`;
+  const tt = (id, st, c, u, n, trk) => db`insert into tt_orders (order_id, status, created_at, updated_at, tracking_number, lines) values (${id}, ${st}, ${ts(c)}::text::timestamptz, ${ts(u)}::text::timestamptz, ${trk}, ${JSON.stringify(Array.from({ length: n }, () => ({ seller_sku: " " + X.toLowerCase() })))}::jsonb)`;
+  await tt("FX-T1", "COMPLETED", D, add(D, 3), 3, "TRK1");
+  await tt("FX-T2", "CANCELLED", add(D, 1), add(D, 2), 2, null);
+  await tt("FX-T3", "CANCELLED", add(D, 1), add(D, 4), 4, "TRK3");
+  await tt("FX-T4", "UNPAID", add(D, 3), add(D, 3), 7, null);
+  const sp = (id, st, c, u, n) => db`insert into shopee_orders (order_sn, status, created_at, remote_updated_at, items) values (${id}, ${st}, ${ts(c)}::text::timestamptz, ${ts(u)}::text::timestamptz, ${JSON.stringify([{ sku: X, qty: n }])}::jsonb)`;
+  await sp("FX-S1", "COMPLETED", add(D, 2), add(D, 5), 5);
+  await sp("FX-S2", "COMPLETED", add(D, 2), add(D, 5), 1);
+  await db`insert into shopee_returns (return_sn, order_sn, status, created_at, remote_updated_at, items) values ('FX-R1','FX-S2','ACCEPTED', ${ts(add(D, 5))}::text::timestamptz, ${ts(add(D, 6))}::text::timestamptz, ${JSON.stringify([{ sku: X, qty: 1 }])}::jsonb)`;
+
+  // independent calculation: lots sorted by date, oldest first
+  const calc = (asOf) => {
+    const lots = L.filter((x) => x.d <= asOf).map((x) => ({ d: x.d, q: x.q, u: x.u, k: "stock" }));
+    const ev = [
+      { d: D, r: 2, t: "sale", n: 3, id: "T1" }, { d: add(D, 1), r: 2, t: "sale", n: 2, id: "T2" }, { d: add(D, 2), r: 1, t: "back", n: 2, id: "T2", k: "stock" },
+      { d: add(D, 1), r: 2, t: "sale", n: 4, id: "T3" }, { d: add(D, 4), r: 1, t: "back", n: 4, id: "T3", k: "fd" },
+      { d: add(D, 2), r: 2, t: "sale", n: 5, id: "S1" }, { d: add(D, 2), r: 2, t: "sale", n: 1, id: "S2" }, { d: add(D, 6), r: 1, t: "back", n: 1, id: "S2", k: "cr" },
+    ].filter((e) => e.d <= asOf).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.r - b.r));
+    const cost = {};
+    for (const e of ev) {
+      if (e.t === "sale") { lots.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)); let need = e.n; cost[e.id] ??= { q: 0, c: 0 }; for (const l of lots) { const t = Math.min(l.q, need); l.q -= t; need -= t; cost[e.id].q += t; cost[e.id].c += t * l.u; } }
+      else lots.push({ d: e.d, q: e.n, u: cost[e.id].c / cost[e.id].q, k: e.k });
+    }
+    const s = (k) => lots.filter((l) => l.k === k).reduce((a, l) => ({ q: a.q + l.q, v: a.v + l.q * l.u }), { q: 0, v: 0 });
+    return { stock: s("stock").q, fd: s("fd").q, cr: s("cr").q, value: s("stock").v + s("fd").v + s("cr").v, fdV: s("fd").v, crV: s("cr").v };
+  };
+  const rowAt = async (asOf, extra = "") => {
+    await p.goto(`${URL0}?from=${add(asOf, -29)}&to=${asOf}&q=${encodeURIComponent(X)}${extra}`, { waitUntil: "networkidle" });
+    const r = p.locator(`[data-testid=sm-row][data-sku="${X}"]`); if (!(await r.count())) return null;
+    const g = async (k) => (await r.locator(`[data-k=${k}]`).innerText()).trim();
+    return { stock: num(await g("stock")), fd: num(await g("fd")), cr: num(await g("cr")), sellable: num(await g("sellable")), value: num(await g("value")), perday: num(await g("perday")), cover: await g("cover"), order: await g("order") };
+  };
+  for (const [label, asOf] of [["same day as the first order (counts that day)", D], ["day after (cancel not yet back)", add(D, 1)], ["cancelled-before-ship back, FD not yet", add(D, 3)], ["failed delivery back", add(D, 4)], ["customer return back", add(D, 6)], ["well after", add(D, 10)]]) {
+    const r = await rowAt(asOf), e = calc(asOf);
+    ok(r && r.stock === e.stock && r.fd === e.fd && r.cr === e.cr && r.sellable === e.stock + e.fd + e.cr && Math.abs(r.value - e.value) < 0.011, `as at ${label}: stock ${r?.stock}/${e.stock}, FD ${r?.fd}/${e.fd}, CR ${r?.cr}/${e.cr}, value ${r?.value}/${e.value.toFixed(2)}`);
+  }
+  // 3. Sales/Day, coverage, stock order
+  const r = await rowAt(add(D, 10)), e = calc(add(D, 10));
+  ok(Math.abs(r.perday - 8 / 30) < 0.06, `Sales/Day = ${r.perday} (8 net pieces in 30 days; cancelled, failed and returned ones do not count)`);
+  const cov = (e.stock + e.fd + e.cr) / (8 / 30);
+  ok(r.cover === "–" || Math.abs(num(r.cover) - cov) <= 1, `Coverage Days ${r.cover} ≈ ${cov.toFixed(1)}`);
+  ok(r.order === (cov < 60 ? "Yes" : "No"), `Stock Order is ${r.order} for ${cov.toFixed(0)} days (rule: Yes under 60)`);
+  // 4. Tiles equal the table
+  await p.goto(`${URL0}?size=all&to=${add(D, 10)}&from=${add(D, -19)}`, { waitUntil: "networkidle" });
+  const sums = await p.$$eval("[data-testid=sm-row]", (rs) => ({ s: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=sellable]").innerText.replace(/[^0-9\-]/g, "")), 0), v: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=value]").innerText.replace(/[^0-9.\-]/g, "")), 0) }));
+  const tile = await p.getByTestId("sm-t-sellable").innerText(), tv = await p.getByTestId("sm-t-value").innerText();
+  ok(new RegExp(sums.s.toLocaleString("en-MY")).test(tile), `tile Total Sellable Stock matches table sum ${sums.s}`);
+  ok(Math.abs(num((tv.match(/RM\s?([\d,\.]+)/) || [])[1]) - sums.v) < 1, `tile Total Stock Value matches table sum ${sums.v.toFixed(2)}`);
+  ok(/FD [\d,]+ · CR [\d,]+/.test(tile) && /FD RM [\d,]+ · CR RM [\d,]+/.test(tv), "tiles show the Failed Delivery and Returned parts");
+  const heads = (await p.locator("[data-testid=sm-table] th").allInnerTexts()).map((x) => x.trim());
+  ok(heads.join("|") === "Product|Variation|SKU|Stock|Failed Delivery|Returned|Total Sellable|Unit Price|Total Price|Sales/Day|Coverage Days|Stock Order", "columns are exactly as asked: " + heads.join(" | "));
+  ok((await p.getByTestId("sm-check").count()) === 1, "Data Check is on the page");
+  // 5. Paging, filter
+  await p.goto(`${URL0}?size=10`, { waitUntil: "networkidle" });
+  ok((await p.locator("[data-testid=sm-row]").count()) === 10 && (await p.getByTestId("pager").count()) > 0, "paging: 10 per page with pager");
+  await tt("FX-T5", "COMPLETED", today, today, 1100, "TRK5");
+  await p.goto(`${URL0}?need=yes&size=all`, { waitUntil: "networkidle" });
+  const oks = await p.$$eval("[data-testid=sm-row] [data-k=order]", (x) => x.map((y) => y.innerText.trim()));
+  ok(oks.length > 0 && oks.every((v) => v === "Yes") && (await p.locator(`[data-sku="${X}"]`).count()) === 1, `filter Stock Order: Yes shows only Yes rows (${oks.length}), incl. the fast-selling fixture SKU`);
+  ok(errs.length === 0, "no page errors" + (errs.length ? " " + errs[0] : ""));
+  await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
+  console.log(`\n${pass} passed, ${fail} failed`); await b.close(); await db.end(); process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });

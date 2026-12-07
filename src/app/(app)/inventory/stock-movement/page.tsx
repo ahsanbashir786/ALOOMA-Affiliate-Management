@@ -1,0 +1,93 @@
+import type { Metadata } from "next";
+import { Boxes, Wallet } from "lucide-react";
+import { gate } from "@/lib/gate";
+import { Badge, Card, CardHeader, EmptyState, PageHeader, Td, Th } from "@/components/ui/primitives";
+import { StatTile } from "@/components/ui/stat-tile";
+import { DatesPicker } from "@/components/ui/range-picker";
+import { Pagination } from "@/components/ui/pagination";
+import { UploadInbound } from "@/components/inventory/upload-inbound";
+import { stockReport } from "@/lib/inventory/load";
+import { pageOf, sizeFrom } from "@/lib/paging";
+import { addDaysISO, fmtDayLabel, todayKL } from "@/lib/time";
+import { fmtInt, fmtRM } from "@/lib/utils";
+import { href, one, type SP } from "@/lib/url";
+
+export const metadata: Metadata = { title: "Stock Movement" };
+export const dynamic = "force-dynamic";
+
+const dec = (n: number) => n.toLocaleString("en-MY", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+
+export default async function StockMovementPage({ searchParams }: PageProps<"/inventory/stock-movement">) {
+  const { user, denied } = await gate("stock", "Stock Movement");
+  if (denied) return denied;
+  const sp = (await searchParams) as SP;
+  const today = todayKL();
+  const to = one(sp.to) || today;
+  const from = one(sp.from) || addDaysISO(to, -29);
+  const r = await stockReport(from, to, today);
+  const qs = (one(sp.q) ?? "").trim(), need = one(sp.need) === "yes";
+  const list = r.rows.filter((x) => (!qs || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(qs.toLowerCase())) && (!need || x.order));
+  const size = sizeFrom(sp, 20);
+  const pg = pageOf(list, Number(one(sp.page)) || 1, size);
+  const keep = { from: one(sp.from), to: one(sp.to), q: qs || undefined, need: need ? "yes" : undefined, size: one(sp.size) };
+  const c = r.check, t = r.totals;
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Stock Movement" actions={<div className="flex flex-wrap items-start gap-2"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} emptyKey="30d" emptyLabel="Last 30 days" presets={["today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
+      {c.inboundRows === 0 ? (
+        <Card><EmptyState title="No Purchases Yet" description="Upload the purchase Excel (Upload Purchases, top right) to see stock." /></Card>
+      ) : (
+        <>
+          <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Sales per day = last {r.windowDays} days up to then.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <StatTile icon={Boxes} label="Total Sellable Stock" testId="sm-t-sellable" value={fmtInt(t.sellable)} note={`FD ${fmtInt(t.fd)} · CR ${fmtInt(t.cr)}`} />
+            <StatTile icon={Wallet} tone="good" label="Total Stock Value" testId="sm-t-value" value={fmtRM(t.value, 2)} note={`FD ${fmtRM(t.fdValue, 0)} · CR ${fmtRM(t.crValue, 0)}`} />
+          </div>
+          <Card>
+            <CardHeader title="Stock By SKU" action={
+              <div className="flex flex-wrap items-center gap-2">
+                <form action="/inventory/stock-movement" className="flex items-center gap-1.5">
+                  {keep.from && <input type="hidden" name="from" value={keep.from} />}{keep.to && <input type="hidden" name="to" value={keep.to} />}{need && <input type="hidden" name="need" value="yes" />}
+                  <input name="q" defaultValue={qs} placeholder="Search Product Or SKU" data-testid="sm-search" className="h-9 w-56 rounded-lg border border-line-strong bg-surface px-3 text-[13px]" />
+                </form>
+                <a href={href("/inventory/stock-movement", { ...keep, need: need ? undefined : "yes", page: undefined })} data-testid="sm-need" className={`inline-flex h-9 items-center rounded-lg border px-3 text-[13px] font-medium ${need ? "border-brand bg-brand-soft text-brand" : "border-line-strong text-ink-2 hover:bg-surface-2"}`}>Stock Order: Yes</a>
+              </div>} />
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1100px] border-collapse" data-testid="sm-table">
+                <thead><tr>
+                  <Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Stock</Th><Th align="right">Failed Delivery</Th><Th align="right">Returned</Th><Th align="right">Total Sellable</Th>
+                  <Th align="right">Unit Price</Th><Th align="right">Total Price</Th><Th align="right">Sales/Day</Th><Th align="right">Coverage Days</Th><Th>Stock Order</Th>
+                </tr></thead>
+                <tbody>
+                  {pg.rows.map((x) => (
+                    <tr key={x.sku} data-testid="sm-row" data-sku={x.sku}>
+                      <Td className="max-w-[220px] truncate">{x.product}</Td><Td>{x.variation}</Td><Td className="font-mono text-[12px]">{x.sku}</Td>
+                      <Td align="right" data-k="stock">{fmtInt(x.stock)}</Td><Td align="right" data-k="fd">{fmtInt(x.fd)}</Td><Td align="right" data-k="cr">{fmtInt(x.cr)}</Td>
+                      <Td align="right" className="font-semibold" data-k="sellable">{fmtInt(x.sellable)}</Td>
+                      <Td align="right" data-k="unit">{x.unit == null ? "–" : fmtRM(x.unit, 2)}</Td><Td align="right" data-k="value">{fmtRM(x.value, 2)}</Td>
+                      <Td align="right" data-k="perday">{dec(x.perDay)}</Td><Td align="right" data-k="cover">{x.coverDays == null ? "–" : fmtInt(Math.round(x.coverDays))}</Td>
+                      <Td data-k="order"><Badge tone={x.order ? "critical" : "good"}>{x.order ? "Yes" : "No"}</Badge></Td>
+                    </tr>
+                  ))}
+                  {!pg.rows.length && <tr><Td colSpan={12} className="py-8 text-center text-ink-3">Nothing matches.</Td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <Pagination page={pg.page} pages={pg.pages} total={list.length} pageSize={pg.pageSize} size={size} hrefFor={(p) => href("/inventory/stock-movement", { ...keep, size: one(sp.size), page: p })} sizeHrefFor={(s) => href("/inventory/stock-movement", { ...keep, size: String(s), page: undefined })} />
+          </Card>
+          <details className="rounded-xl border border-line bg-surface px-5 py-3 text-[13px] text-ink-2" data-testid="sm-check">
+            <summary className="cursor-pointer font-medium text-ink">Data Check</summary>
+            <ul className="mt-2 space-y-1">
+              <li>Purchases: {fmtInt(c.inboundRows)} rows, {c.inboundOrders} orders, inbound {c.firstInbound ? fmtDayLabel(c.firstInbound) : "–"} to {c.lastInbound ? fmtDayLabel(c.lastInbound) : "–"}.{c.lastUpload ? ` Last upload: ${c.lastUpload.name ?? "file"}${c.lastUpload.skipped ? `, ${c.lastUpload.skipped} rows skipped (no date or bad data)` : ""}.` : ""}</li>
+              <li>Orders start: TikTok {c.firstTikTok ? fmtDayLabel(c.firstTikTok) : "none"} · Shopee {c.firstShopee ? fmtDayLabel(c.firstShopee) : "none"}. Stock is only right if orders cover the whole time since the first inbound.</li>
+              <li>Pieces up to this date: sold {fmtInt(c.units.sold)} · put back after cancel {fmtInt(c.units.cancelledBack)} · Failed Delivery back {fmtInt(c.units.failedBack)} · Returned back {fmtInt(c.units.returnedBack)}.</li>
+              {c.notYetStocked > 0 && <li className="text-warn">{fmtInt(c.notYetStocked)} pcs were sold before any stock was recorded (shown as zero stock until the next inbound covers them).</li>}
+              {c.unknown.length > 0 && <li className="text-warn" data-testid="sm-unknown">SKUs on orders but not in the purchase file: {c.unknown.slice(0, 15).map((u) => `${u.sku} (${u.units})`).join(", ")}{c.unknown.length > 15 ? ` and ${c.unknown.length - 15} more` : ""}.</li>}
+            </ul>
+          </details>
+        </>
+      )}
+    </div>
+  );
+}

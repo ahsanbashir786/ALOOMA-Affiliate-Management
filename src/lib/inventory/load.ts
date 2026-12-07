@@ -1,0 +1,146 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { dayKL, addDaysISO, daysBetweenISO } from "@/lib/time";
+import { cover, stockOf, type Inbound, type Move } from "./fifo";
+import { normSku } from "./parse";
+
+/**
+ * Stock Movement: what is on the shelf, from the purchase file (inbound) and every TikTok and Shopee order.
+ *
+ * When an order takes stock out (the rules, in one place):
+ *  - TikTok: any order except UNPAID / ON_HOLD, from the day it is created (one line = one piece). Shopee: any order except UNPAID, from the day it is created.
+ *  - Cancelled before it shipped: out on the day created, back to Stock on the day it was cancelled. (TikTok: no tracking number. Shopee: no shipping fee charged.)
+ *  - Cancelled after it shipped = delivery failed: back as Failed Delivery on the day it was cancelled (the day the parcel came back).
+ *  - Customer return: a return where the goods come back (TikTok: Return, completed. Shopee: accepted, closed, completed or refund paid), back as Returned on the day of its last update.
+ *    A refund-only return puts nothing back. An order that already came back as a failed delivery is not returned again.
+ */
+export type Row = { sku: string; product: string; variation: string; stock: number; fd: number; cr: number; sellable: number; unit: number | null; value: number; fdValue: number; crValue: number; perDay: number; coverDays: number | null; order: boolean; short: number };
+export type Report = {
+  asOf: string; window: { from: string; to: string }; windowDays: number; rows: Row[];
+  totals: { sellable: number; fd: number; cr: number; value: number; fdValue: number; crValue: number };
+  check: {
+    firstInbound: string | null; lastInbound: string | null; inboundRows: number; inboundOrders: number; lastUpload: { at: string; name: string | null; rows: number; skipped: number } | null;
+    firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null;
+    units: { sold: number; cancelledBack: number; failedBack: number; returnedBack: number };
+    unknown: { sku: string; units: number }[]; notYetStocked: number;
+  };
+};
+
+const NOT_OUT_TT = new Set(["UNPAID", "ON_HOLD", "PENDING_PAYMENT"]);
+const NOT_OUT_SP = new Set(["UNPAID", "PENDING_PAYMENT"]);
+const q = async <T>(s: ReturnType<typeof sql>) => (await db.execute(s)) as unknown as T[];
+const has = (v: unknown) => !!String(v ?? "").trim();
+type J = { seller_sku?: string; sku?: string; qty?: number; quantity?: number };
+const json = (v: unknown): J[] => { try { const x = typeof v === "string" ? JSON.parse(v) : v; return Array.isArray(x) ? x : []; } catch { return []; } };
+
+export async function loadMoves(): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
+  const moves: Move[] = [];
+  let firstTikTok: string | null = null, firstShopee: string | null = null, lastOrderDay: string | null = null;
+  const note = (d: string, shopee: boolean) => { if (shopee) { if (!firstShopee || d < firstShopee) firstShopee = d; } else if (!firstTikTok || d < firstTikTok) firstTikTok = d; if (!lastOrderDay || d > lastOrderDay) lastOrderDay = d; };
+  const failed = new Set<string>();
+
+  const tt = await q<{ order_id: string; status: string | null; created_at: string; updated_at: string | null; tracking_number: string | null; lines: unknown }>(sql`
+    select order_id, status, created_at, updated_at, tracking_number, lines from tt_orders where created_at is not null and lines is not null`);
+  for (const o of tt) {
+    const st = String(o.status ?? "").toUpperCase();
+    if (NOT_OUT_TT.has(st)) continue;
+    const count = new Map<string, number>();
+    for (const l of json(o.lines)) { const s = normSku(l.seller_sku); if (s) count.set(s, (count.get(s) ?? 0) + 1); }
+    const cDay = dayKL(o.created_at), uDay = dayKL(o.updated_at ?? o.created_at);
+    note(cDay, false);
+    const ref = `tt:${o.order_id}`;
+    for (const [sku, qty] of count) {
+      moves.push({ sku, day: cDay, qty, kind: "sale", ref });
+      if (st === "CANCELLED") { const shipped = has(o.tracking_number); if (shipped) failed.add(ref); moves.push({ sku, day: uDay < cDay ? cDay : uDay, qty, kind: shipped ? "fd" : "restock", ref }); }
+    }
+  }
+  const sp = await q<{ order_sn: string; status: string | null; created_at: string; remote_updated_at: string | null; items: unknown; ship: string | null; rev: string | null }>(sql`
+    select o.order_sn, o.status, o.created_at, o.remote_updated_at, o.items, e.actual_shipping_fee as ship, e.reverse_shipping_fee as rev
+    from shopee_orders o left join shopee_escrow e on e.order_sn = o.order_sn`);
+  for (const o of sp) {
+    const st = String(o.status ?? "").toUpperCase();
+    if (NOT_OUT_SP.has(st)) continue;
+    const count = new Map<string, number>();
+    for (const i of json(o.items)) { const s = normSku(i.sku), n = Number(i.qty ?? i.quantity ?? 0); if (s && n > 0) count.set(s, (count.get(s) ?? 0) + n); }
+    const cDay = dayKL(o.created_at), uDay = dayKL(o.remote_updated_at ?? o.created_at);
+    note(cDay, true);
+    const ref = `sp:${o.order_sn}`;
+    const cancelled = st === "CANCELLED" || st === "IN_CANCEL";
+    const shipped = Number(o.ship ?? 0) !== 0 || Number(o.rev ?? 0) !== 0;
+    for (const [sku, qty] of count) {
+      moves.push({ sku, day: cDay, qty, kind: "sale", ref });
+      if (cancelled) { if (shipped) failed.add(ref); moves.push({ sku, day: uDay < cDay ? cDay : uDay, qty, kind: shipped ? "fd" : "restock", ref }); }
+    }
+  }
+  // Customer returns: only goods that came back.
+  const ttr = await q<{ order_id: string; skus: unknown; at: string }>(sql`
+    select order_id, skus, coalesce(updated_at, created_at) as at from tt_returns
+    where order_id is not null and coalesce(upper(return_type), '') like '%RETURN%' and coalesce(upper(status), '') ~ '(COMPLETE|SUCCESS)' and coalesce(upper(status), '') !~ '(CANCEL|REJECT)'`);
+  for (const r of ttr) {
+    const ref = `tt:${r.order_id}`; if (failed.has(ref) || !r.at) continue;
+    const count = new Map<string, number>();
+    for (const l of json(r.skus)) { const s = normSku(l.seller_sku); if (s) count.set(s, (count.get(s) ?? 0) + 1); }
+    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: "cr", ref });
+  }
+  const spr = await q<{ order_sn: string; items: unknown; at: string }>(sql`
+    select order_sn, items, coalesce(remote_updated_at, created_at) as at from shopee_returns where status in ('ACCEPTED', 'CLOSED', 'COMPLETED', 'REFUND_PAID')`);
+  for (const r of spr) {
+    const ref = `sp:${r.order_sn}`; if (failed.has(ref) || !r.at) continue;
+    const count = new Map<string, number>();
+    for (const i of json(r.items)) { const s = normSku(i.sku), n = Number(i.qty ?? 0); if (s && n > 0) count.set(s, (count.get(s) ?? 0) + n); }
+    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: "cr", ref });
+  }
+  return { moves, firstTikTok, firstShopee, lastOrderDay };
+}
+
+export async function loadInbound() {
+  const r = await q<{ order_no: number; day: string; product: string | null; variation: string | null; sku: string; qty: number; unit: string }>(sql`
+    select order_no, to_char(inbound_date, 'YYYY-MM-DD') as day, product, variation, sku, qty, unit_cost::text as unit from inv_inbound order by inbound_date, order_no, id`);
+  return r.map((x) => ({ order: x.order_no, day: x.day, product: x.product ?? "", variation: x.variation ?? "", sku: normSku(x.sku), qty: Number(x.qty), unit: Number(x.unit) }));
+}
+
+export async function stockReport(from: string | null, to: string, today: string): Promise<Report> {
+  const [inbound, mv] = await Promise.all([loadInbound(), loadMoves()]);
+  const asOf = to > today ? today : to;
+  const win = from && daysBetweenISO(from, asOf) + 1 >= 7 ? { from, to: asOf } : { from: addDaysISO(asOf, -29), to: asOf };
+  const windowDays = daysBetweenISO(win.from, win.to) + 1;
+  const names = new Map<string, { product: string; variation: string }>();
+  for (const i of inbound) if (!names.has(i.sku) || i.product) names.set(i.sku, { product: i.product, variation: i.variation });
+  const inb: Inbound[] = inbound.map((i) => ({ sku: i.sku, day: i.day, qty: i.qty, unit: i.unit, order: i.order }));
+  const bySku = new Map<string, Move[]>();
+  for (const m of mv.moves) (bySku.get(m.sku) ?? bySku.set(m.sku, []).get(m.sku)!).push(m);
+  const inbBy = new Map<string, Inbound[]>();
+  for (const i of inb) (inbBy.get(i.sku) ?? inbBy.set(i.sku, []).get(i.sku)!).push(i);
+
+  const rows: Row[] = [];
+  const t = { sellable: 0, fd: 0, cr: 0, value: 0, fdValue: 0, crValue: 0 };
+  for (const [sku, list] of inbBy) {
+    const r = stockOf(sku, list, bySku.get(sku) ?? [], asOf, win);
+    const sellable = r.stock + r.fd + r.cr, value = r.stockValue + r.fdValue + r.crValue, perDay = r.sold / windowDays, c = cover(sellable, perDay);
+    const n = names.get(sku)!;
+    rows.push({ sku, product: n.product, variation: n.variation, stock: r.stock, fd: r.fd, cr: r.cr, sellable, unit: sellable > 0 ? value / sellable : r.lastUnit, value, fdValue: r.fdValue, crValue: r.crValue, perDay, coverDays: c.days, order: c.order, short: r.short });
+    t.sellable += sellable; t.fd += r.fd; t.cr += r.cr; t.value += value; t.fdValue += r.fdValue; t.crValue += r.crValue;
+  }
+  rows.sort((a, b) => a.product.localeCompare(b.product) || a.variation.localeCompare(b.variation) || a.sku.localeCompare(b.sku));
+  // What the orders did, and which SKUs on orders are not in the purchase file.
+  const units = { sold: 0, cancelledBack: 0, failedBack: 0, returnedBack: 0 };
+  const unk = new Map<string, number>();
+  let notYet = 0;
+  for (const m of mv.moves) {
+    if (m.day > asOf) continue;
+    if (m.kind === "sale") units.sold += m.qty; else if (m.kind === "restock") units.cancelledBack += m.qty; else if (m.kind === "fd") units.failedBack += m.qty; else units.returnedBack += m.qty;
+    if (!inbBy.has(m.sku) && m.kind === "sale") unk.set(m.sku, (unk.get(m.sku) ?? 0) + m.qty);
+  }
+  for (const r of rows) notYet += r.short;
+  const up = (await q<{ at: string; file_name: string | null; row_count: number; skipped: number }>(sql`select uploaded_at::text as at, file_name, row_count, skipped from inv_uploads order by id desc limit 1`))[0];
+  return {
+    asOf, window: win, windowDays, rows, totals: t,
+    check: {
+      firstInbound: inbound[0]?.day ?? null, lastInbound: inbound[inbound.length - 1]?.day ?? null, inboundRows: inbound.length, inboundOrders: new Set(inbound.map((i) => i.order)).size,
+      lastUpload: up ? { at: up.at, name: up.file_name, rows: up.row_count, skipped: up.skipped } : null,
+      firstTikTok: mv.firstTikTok, firstShopee: mv.firstShopee, lastOrderDay: mv.lastOrderDay, units,
+      unknown: [...unk].map(([sku, units]) => ({ sku, units })).sort((a, b) => b.units - a.units), notYetStocked: notYet,
+    },
+  };
+}

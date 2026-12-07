@@ -43,6 +43,7 @@ export const SCREEN_PERMISSION: Record<string, PermissionKey> = {
   "/portal/products": "creators",
   "/ads": "ads",
   "/stock": "stock",
+  "/inventory/stock-movement": "stock",
   "/profit": "profit",
   "/sync": "sync",
   "/users": "users", // now a tab inside Settings; kept so the first-screen rule still works
