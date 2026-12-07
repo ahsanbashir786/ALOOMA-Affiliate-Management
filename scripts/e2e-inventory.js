@@ -307,7 +307,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
     await p.goto(URL0, { waitUntil: "networkidle" });
     ok((await p.locator("[data-testid=tr-row]").count()) === 1 && num(await p.locator("[data-testid=tr-row] [data-k=pcs]").innerText()) === t1.q && (await p.getByTestId("tr-nodate").count()) === 1, "the section lists Order 31 with its pieces and says the date is not chosen");
     await p.getByTestId("tr-open-31").click();
-    ok((await p.locator("[data-testid=tr-line]").count()) === t1.n && (await p.getByTestId("tr-detail").innerText()).includes("NMP-Q-WH-ST"), `clicking Order 31 shows its ${t1.n} lines (product, variation, SKU, pieces, cost)`);
+    ok((await p.locator("[data-testid=tr-line]").count()) === t1.n && (await p.getByTestId("tr-detail").innerText()).includes("NMP-Q-WH-ST"), `clicking Order 31 shows its ${t1.n} lines (Product, Variation, SKU, Quantity)`);
     await p.goto(`${URL0}?size=all`, { waitUntil: "networkidle" });
     const covWith = await covOf(), ks = Object.keys(covNone);
     ok(ks.some((k) => covWith[k] > covNone[k]) && ks.every((k) => covWith[k] >= covNone[k]), `Coverage Days (and so Stock Order) count stock in transit: ${ks.filter((k) => covWith[k] > covNone[k]).length} SKUs now last longer`);
