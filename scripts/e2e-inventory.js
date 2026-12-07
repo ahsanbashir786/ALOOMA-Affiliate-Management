@@ -229,7 +229,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const io2 = await (async () => { await p.goto(`${URL0}?size=all&from=2025-02-01&to=2025-03-01`, { waitUntil: "networkidle" }); return (await p.locator("[data-testid=io-row]").allInnerTexts()).join("|"); })();
   ok(io1 === io2, "Inventory Order does not change with the calendar");
   const ioRows = await p.locator("[data-testid=io-row]").count();
-  ok((await p.getByTestId("io-search-go").count()) === 1 && (await p.getByTestId("io-export").count()) === 1 && (await p.getByTestId("io-table").locator("thead").innerText()).replace(/\s+/g, " ").trim().toLowerCase() === "product variation sku quantity", "Inventory Order has Product, Variation, SKU, Quantity, a search icon and Export");
+  ok((await p.getByTestId("io-search-go").count()) === 1 && (await p.getByTestId("io-export").count()) === 1 && (await p.getByTestId("io-table").locator("thead").innerText()).replace(/\s+/g, " ").trim().toLowerCase() === "product group product size color sku quantity pcs / bag total bags pcs / cbm cbm unit price (rmb) total (rmb)", "Inventory Order has the same columns as the order Excel, a search icon and Export");
   if (ioRows > 0) {
     const sk = await p.locator("[data-testid=io-row]").first().getAttribute("data-sku");
     const qty = num(await p.locator("[data-testid=io-row]").first().locator("[data-k=qty]").innerText());

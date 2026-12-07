@@ -134,16 +134,25 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               ))}
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse" data-testid="io-table">
-                <thead><tr><Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Quantity</Th></tr></thead>
+              <table className="w-full min-w-[1100px] border-collapse" data-testid="io-table">
+                <thead><tr><Th>Product Group</Th><Th>Product</Th><Th>Size</Th><Th>Color</Th><Th>SKU</Th><Th align="right">Quantity</Th><Th align="right">Pcs / Bag</Th><Th align="right">Total Bags</Th><Th align="right">Pcs / CBM</Th><Th align="right">CBM</Th><Th align="right">Unit Price (RMB)</Th><Th align="right">Total (RMB)</Th></tr></thead>
                 <tbody>
-                  {ig.rows.map((x) => (
+                  {ig.rows.map((x) => { const f = x.format, dash = <span className="text-ink-3">–</span>; return (
                     <tr key={x.sku} data-testid="io-row" data-sku={x.sku}>
-                      <Td className="max-w-[260px] truncate" title={x.product}>{x.product}</Td><Td className="max-w-[160px] truncate" title={x.variation}>{x.variation}</Td>
-                      <Td className="font-mono text-[12px]">{x.sku}</Td><Td align="right" className="font-semibold" data-k="qty">{fmtInt(x.qty)}</Td>
-                    </tr>
-                  ))}
-                  {!ig.rows.length && <tr><Td colSpan={4} className="py-8 text-center text-ink-3">{iq ? "Nothing matches." : "Nothing to order right now."}</Td></tr>}
+                      <Td className="max-w-[150px] truncate" title={f?.group}>{f?.group || dash}</Td>
+                      <Td className="max-w-[220px] truncate" title={f?.product || x.product}>{f?.product || x.product}</Td>
+                      <Td className="whitespace-nowrap">{(f ? f.size : x.variation) || dash}</Td>
+                      <Td className="whitespace-nowrap">{f?.color || dash}</Td>
+                      <Td className="font-mono text-[12px]">{x.sku}</Td>
+                      <Td align="right" className="font-semibold" data-k="qty">{fmtInt(x.qty)}</Td>
+                      <Td align="right">{f ? fmtInt(f.bag) : dash}</Td>
+                      <Td align="right">{f ? fmtInt(Math.ceil(x.qty / f.bag)) : dash}</Td>
+                      <Td align="right">{f ? fmtInt(f.cbm) : dash}</Td>
+                      <Td align="right">{f ? (x.qty / f.cbm).toFixed(2) : dash}</Td>
+                      <Td align="right">{f ? f.price.toFixed(2) : dash}</Td>
+                      <Td align="right" className="font-medium">{f ? (x.qty * f.price).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : dash}</Td>
+                    </tr>); })}
+                  {!ig.rows.length && <tr><Td colSpan={12} className="py-8 text-center text-ink-3">{iq ? "Nothing matches." : "Nothing to order right now."}</Td></tr>}
                 </tbody>
               </table>
             </div>
