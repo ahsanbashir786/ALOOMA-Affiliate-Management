@@ -91,7 +91,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                 <TikTokActions v={{ configured: !!cfg, hasAuthLink: !!(cfg?.authUrl || cfg?.serviceId), connected: tt.connected, sellerName: tt.sellerName, shopName: tt.shopName, region: tt.region, scopes: tt.scopes, connectedLabel: tt.connectedAt ? fmtDayLabel(dayKL(tt.connectedAt)) : null, expiresLabel: tt.accessExpiresAt ? fmtDayLabel(dayKL(new Date(tt.accessExpiresAt * 1000))) : null }} />
               </div>
             </Card>
-            {tt.connected && <Card><CardHeader title="Failed delivery and returns" description="What TikTok tells us about parcels that came back and customer returns." /><div className="border-t border-line px-5 py-4"><ParcelCheck src="tiktok" label="TikTok" /></div></Card>}
+            {tt.connected && <Card><CardHeader title="Failed delivery and returns" description="What TikTok tells us about parcels that came back and customer returns." /><div className="border-t border-line px-5 py-4"><ParcelCheck key="tiktok" src="tiktok" label="TikTok" /></div></Card>}
           </>
         ) : src === "shopee" ? (
           <>
@@ -102,7 +102,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                 <ShopeeActions v={{ configured: !!shopeeCfg, connected: shopee.connected, env: shopeeCfg?.env ?? "sandbox", shopName: shopee.shopName, shopId: shopee.shopIds[0] ?? null, region: shopee.region, connectedLabel: shopee.connectedAt ? fmtDayLabel(dayKL(shopee.connectedAt)) : null, accessLabel: shopee.accessExpiresAt ? fmtDayLabel(dayKL(new Date(shopee.accessExpiresAt * 1000))) : null, refreshLabel: shopee.refreshExpiresAt ? fmtDayLabel(dayKL(new Date(shopee.refreshExpiresAt * 1000))) : null, redirectUri: shopeeRedirect, redirectDomain: shopeeRedirect.replace(/\/api\/shopee\/callback$/, "") }} />
               </div>
             </Card>
-            {shopee.connected && <Card><CardHeader title="Failed delivery and returns" description="What Shopee tells us about parcels that came back and customer returns." /><div className="border-t border-line px-5 py-4"><ParcelCheck src="shopee" label="Shopee" /></div></Card>}
+            {shopee.connected && <Card><CardHeader title="Failed delivery and returns" description="What Shopee tells us about parcels that came back and customer returns." /><div className="border-t border-line px-5 py-4"><ParcelCheck key="shopee" src="shopee" label="Shopee" /></div></Card>}
           </>
         ) : (
           <>
