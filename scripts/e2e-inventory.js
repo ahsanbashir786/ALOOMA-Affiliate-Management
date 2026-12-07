@@ -116,6 +116,27 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const heads = (await p.locator("[data-testid=sm-table] th").allInnerTexts()).map((x) => x.trim());
   ok(heads.join("|") === "Product|Variation|SKU|Stock|Failed Delivery|Returned|Total Sellable|Unit Price|Total Price|Sales/Day|Coverage Days|Stock Order", "columns are exactly as asked: " + heads.join(" | "));
   ok((await p.getByTestId("sm-check").count()) === 1, "Data Check is on the page");
+  // 4b. Lifetime, product order, SKU choice, heading, export
+  await p.goto(`${URL0}?from=2000-01-01&to=${today}`, { waitUntil: "networkidle" });
+  ok(/since the very first order/.test(await p.getByTestId("sm-asof").innerText()) && (await p.locator("button", { hasText: "Lifetime" }).count()) > 0, "calendar: Lifetime is offered and works (Sales/Day since the very first order)");
+  await p.locator("button", { hasText: "Lifetime" }).first().click();
+  ok((await p.getByText("Lifetime", { exact: true }).count()) >= 2, "calendar list has a Lifetime choice");
+  await p.keyboard.press("Escape");
+  const want = (await db`select sku from inv_inbound group by sku order by min(order_no::bigint * 1000000000 + id) limit 8`).map((x) => x.sku);
+  await p.goto(`${URL0}?size=all`, { waitUntil: "networkidle" });
+  const got = (await p.$$eval("[data-testid=sm-row]", (r) => r.map((x) => x.getAttribute("data-sku")))).slice(0, 8);
+  ok(JSON.stringify(got) === JSON.stringify(want), "products follow the order of the purchase file: " + got.slice(0, 3).join(", ") + " …");
+  ok((await p.locator("h2, h3").filter({ hasText: "Stock Details" }).count()) > 0 && !/Stock By SKU/.test(await p.locator("main").innerText()), "card is called Stock Details");
+  ok((await p.locator("#sm-skus option").count()) === (await p.locator("[data-testid=sm-row]").count()), "SKU list to choose from has every SKU");
+  await p.getByTestId("sm-search").fill(want[2]); await p.waitForURL(new RegExp("q=" + want[2].replace(/-/g, "-")));
+  ok((await p.locator("[data-testid=sm-row]").count()) === 1, "choosing a SKU shows just that SKU");
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.getByTestId("sm-export").click()]);
+  const fp = "/tmp/claude-0/export.xlsx"; await dl.saveAs(fp);
+  const wbx = new (require("exceljs").Workbook)(); await wbx.xlsx.readFile(fp); const wsx = wbx.worksheets[0];
+  ok(wsx.rowCount === 2 && wsx.getRow(1).getCell(12).value === "Stock Order" && wsx.getRow(2).getCell(3).value === want[2], "Export: Excel with the same columns and the filtered rows (" + dl.suggestedFilename() + ")");
+  const [dl2] = await Promise.all([p.waitForEvent("download"), (async () => { await p.goto(`${URL0}?size=all`, { waitUntil: "networkidle" }); await p.getByTestId("sm-export").click(); })()]);
+  await dl2.saveAs(fp); const w2 = new (require("exceljs").Workbook)(); await w2.xlsx.readFile(fp);
+  ok(w2.worksheets[0].rowCount === 1 + (await p.locator("[data-testid=sm-row]").count()), "Export without filter has every SKU");
   // 5. Paging, filter
   await p.goto(`${URL0}?size=10`, { waitUntil: "networkidle" });
   ok((await p.locator("[data-testid=sm-row]").count()) === 10 && (await p.getByTestId("pager").count()) > 0, "paging: 10 per page with pager");

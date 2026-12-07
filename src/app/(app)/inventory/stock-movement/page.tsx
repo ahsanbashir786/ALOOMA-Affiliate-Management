@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { Boxes, Wallet } from "lucide-react";
+import { Boxes, Download, Wallet } from "lucide-react";
 import { gate } from "@/lib/gate";
 import { Badge, Card, CardHeader, EmptyState, PageHeader, Td, Th } from "@/components/ui/primitives";
 import { StatTile } from "@/components/ui/stat-tile";
 import { DatesPicker } from "@/components/ui/range-picker";
 import { Pagination } from "@/components/ui/pagination";
 import { UploadInbound } from "@/components/inventory/upload-inbound";
-import { stockReport } from "@/lib/inventory/load";
+import { SkuSearch } from "@/components/inventory/sku-search";
+import { filterRows, stockReport } from "@/lib/inventory/load";
 import { pageOf, sizeFrom } from "@/lib/paging";
 import { addDaysISO, fmtDayLabel, todayKL } from "@/lib/time";
 import { fmtInt, fmtRM } from "@/lib/utils";
@@ -26,7 +27,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
   const from = one(sp.from) || addDaysISO(to, -29);
   const r = await stockReport(from, to, today);
   const qs = (one(sp.q) ?? "").trim(), need = one(sp.need) === "yes";
-  const list = r.rows.filter((x) => (!qs || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(qs.toLowerCase())) && (!need || x.order));
+  const list = filterRows(r.rows, qs, need);
   const size = sizeFrom(sp, 20);
   const pg = pageOf(list, Number(one(sp.page)) || 1, size);
   const keep = { from: one(sp.from), to: one(sp.to), q: qs || undefined, need: need ? "yes" : undefined, size: one(sp.size) };
@@ -34,24 +35,22 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Stock Movement" actions={<div className="flex flex-wrap items-start gap-2"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} emptyKey="30d" emptyLabel="Last 30 days" presets={["today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
+      <PageHeader title="Stock Movement" actions={<div className="flex flex-wrap items-start gap-2"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} emptyKey="30d" emptyLabel="Last 30 days" presets={["lifetime", "today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
       {c.inboundRows === 0 ? (
         <Card><EmptyState title="No Purchases Yet" description="Upload the purchase Excel (Upload Purchases, top right) to see stock." /></Card>
       ) : (
         <>
-          <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Sales per day = last {r.windowDays} days up to then.</p>
+          <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Sales/Day = average of the last {r.windowDays} days up to then{from <= "2000-01-01" ? " (since the very first order)" : ""}.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <StatTile icon={Boxes} label="Total Sellable Stock" testId="sm-t-sellable" value={fmtInt(t.sellable)} note={`FD ${fmtInt(t.fd)} · CR ${fmtInt(t.cr)}`} />
             <StatTile icon={Wallet} tone="good" label="Total Stock Value" testId="sm-t-value" value={fmtRM(t.value, 2)} note={`FD ${fmtRM(t.fdValue, 0)} · CR ${fmtRM(t.crValue, 0)}`} />
           </div>
           <Card>
-            <CardHeader title="Stock By SKU" action={
+            <CardHeader title="Stock Details" action={
               <div className="flex flex-wrap items-center gap-2">
-                <form action="/inventory/stock-movement" className="flex items-center gap-1.5">
-                  {keep.from && <input type="hidden" name="from" value={keep.from} />}{keep.to && <input type="hidden" name="to" value={keep.to} />}{need && <input type="hidden" name="need" value="yes" />}
-                  <input name="q" defaultValue={qs} placeholder="Search Product Or SKU" data-testid="sm-search" className="h-9 w-56 rounded-lg border border-line-strong bg-surface px-3 text-[13px]" />
-                </form>
+                <SkuSearch q={qs} from={keep.from} to={keep.to} need={need} options={r.rows.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} />
                 <a href={href("/inventory/stock-movement", { ...keep, need: need ? undefined : "yes", page: undefined })} data-testid="sm-need" className={`inline-flex h-9 items-center rounded-lg border px-3 text-[13px] font-medium ${need ? "border-brand bg-brand-soft text-brand" : "border-line-strong text-ink-2 hover:bg-surface-2"}`}>Stock Order: Yes</a>
+                <a href={href("/inventory/stock-movement/export", { from: keep.from, to: keep.to, q: qs || undefined, need: need ? "yes" : undefined })} data-testid="sm-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1100px] border-collapse" data-testid="sm-table">

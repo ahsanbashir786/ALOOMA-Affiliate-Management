@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { dayKL, addDaysISO, daysBetweenISO } from "@/lib/time";
+import { LIFETIME_FROM } from "@/lib/range";
 import { cover, stockOf, type Inbound, type Move } from "./fifo";
 import { baseSku, expandSku, type Bundles } from "./sku";
 
@@ -106,7 +107,7 @@ export async function loadMoves(bundles: Bundles, seen: { bundleLines: number })
 
 export async function loadInbound() {
   const r = await q<{ order_no: number; day: string; product: string | null; variation: string | null; sku: string; qty: number; unit: string }>(sql`
-    select order_no, to_char(inbound_date, 'YYYY-MM-DD') as day, product, variation, sku, qty, unit_cost::text as unit from inv_inbound order by inbound_date, order_no, id`);
+    select order_no, to_char(inbound_date, 'YYYY-MM-DD') as day, product, variation, sku, qty, unit_cost::text as unit from inv_inbound order by order_no, id`);
   return r.map((x) => ({ order: x.order_no, day: x.day, product: x.product ?? "", variation: x.variation ?? "", sku: baseSku(x.sku), qty: Number(x.qty), unit: Number(x.unit) }));
 }
 
@@ -115,7 +116,10 @@ export async function stockReport(from: string | null, to: string, today: string
   const seen = { bundleLines: 0 };
   const [inbound, mv] = await Promise.all([loadInbound(), loadMoves(bundles, seen)]);
   const asOf = to > today ? today : to;
-  const win = from && daysBetweenISO(from, asOf) + 1 >= 7 ? { from, to: asOf } : { from: addDaysISO(asOf, -29), to: asOf };
+  // Lifetime = from the very first order up to the end date.
+  const first = [mv.firstTikTok, mv.firstShopee].filter((x): x is string => !!x).sort()[0] ?? inbound.map((i) => i.day).sort()[0] ?? asOf;
+  const start = from && from <= LIFETIME_FROM ? first : from;
+  const win = start && daysBetweenISO(start, asOf) + 1 >= 7 ? { from: start, to: asOf } : { from: addDaysISO(asOf, -29), to: asOf };
   const windowDays = daysBetweenISO(win.from, win.to) + 1;
   const names = new Map<string, { product: string; variation: string }>();
   for (const i of inbound) if (!names.has(i.sku) || i.product) names.set(i.sku, { product: i.product, variation: i.variation });
@@ -134,7 +138,7 @@ export async function stockReport(from: string | null, to: string, today: string
     rows.push({ sku, product: n.product, variation: n.variation, stock: r.stock, fd: r.fd, cr: r.cr, sellable, unit: sellable > 0 ? value / sellable : r.lastUnit, value, fdValue: r.fdValue, crValue: r.crValue, perDay, coverDays: c.days, order: c.order, short: r.short });
     t.sellable += sellable; t.fd += r.fd; t.cr += r.cr; t.value += value; t.fdValue += r.fdValue; t.crValue += r.crValue;
   }
-  rows.sort((a, b) => a.product.localeCompare(b.product) || a.variation.localeCompare(b.variation) || a.sku.localeCompare(b.sku));
+  // Order = the order products first appear in the purchase file (not A to Z).
   // What the orders did, and which SKUs on orders are not in the purchase file.
   const units = { sold: 0, cancelledBack: 0, failedBack: 0, returnedBack: 0 };
   const unk = new Map<string, number>();
@@ -150,7 +154,7 @@ export async function stockReport(from: string | null, to: string, today: string
   return {
     asOf, window: win, windowDays, rows, totals: t,
     check: {
-      firstInbound: inbound[0]?.day ?? null, lastInbound: inbound[inbound.length - 1]?.day ?? null, inboundRows: inbound.length, inboundOrders: new Set(inbound.map((i) => i.order)).size,
+      firstInbound: inbound.map((i) => i.day).sort()[0] ?? null, lastInbound: inbound.map((i) => i.day).sort().pop() ?? null, inboundRows: inbound.length, inboundOrders: new Set(inbound.map((i) => i.order)).size,
       lastUpload: up ? { at: up.at, name: up.file_name, rows: up.row_count, skipped: up.skipped } : null,
       firstTikTok: mv.firstTikTok, firstShopee: mv.firstShopee, lastOrderDay: mv.lastOrderDay, units,
       bundles: { sets: bundles.size, lines: seen.bundleLines, lastUpload: bu ? { at: bu.at, name: bu.file_name, sets: bu.set_count } : null },
@@ -158,3 +162,6 @@ export async function stockReport(from: string | null, to: string, today: string
     },
   };
 }
+
+/** The search box and the Stock Order filter, the same for the page and the export. */
+export const filterRows = (rows: Row[], q: string, need: boolean) => rows.filter((x) => (!q || x.sku === q.toUpperCase() || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(q.toLowerCase())) && (!need || x.order));
