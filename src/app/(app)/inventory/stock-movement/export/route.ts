@@ -13,8 +13,8 @@ export async function GET(req: Request) {
   const r = await stockReport(from, to, today);
   const rows = filterRows(r.rows, (u.searchParams.get("q") ?? "").trim(), u.searchParams.get("need") === "yes");
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Stock Details");
-  ws.addRow(["Product", "Variation", "SKU", "Stock", "Failed Delivery", "Returned", "Total Sellable", "Unit Price", "Total Price", "Sales/Day", "Coverage Days", "Stock Order"]).font = { bold: true };
-  for (const x of rows) ws.addRow([x.product, x.variation, x.sku, x.stock, x.fd, x.cr, x.sellable, x.unit == null ? null : Math.round(x.unit * 100) / 100, Math.round(x.value * 100) / 100, Math.round(x.perDay * 10) / 10, x.coverDays == null ? null : Math.round(x.coverDays), x.order ? "Yes" : "No"]);
+  ws.addRow(["Product", "Variation", "SKU", "Stock", "Failed Delivery", "Returned", "Lost", "Total Sellable", "Unit Price", "Total Price", "Sales/Day", "Coverage Days", "Stock Order"]).font = { bold: true };
+  for (const x of rows) ws.addRow([x.product, x.variation, x.sku, x.stock, x.fd, x.cr, x.lost, x.sellable, x.unit == null ? null : Math.round(x.unit * 100) / 100, Math.round(x.value * 100) / 100, Math.round(x.perDay * 10) / 10, x.coverDays == null ? null : Math.round(x.coverDays), x.order ? "Yes" : "No"]);
   ws.columns.forEach((c, i) => { c.width = [28, 24, 26, 9, 14, 10, 14, 11, 12, 10, 14, 12][i]; });
   ws.views = [{ state: "frozen", ySplit: 1 }];
   const buf = await wb.xlsx.writeBuffer();

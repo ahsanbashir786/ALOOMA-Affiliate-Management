@@ -16,10 +16,10 @@ import { expandSku, resolveSku, type Alternates, type Bundles } from "./sku";
  *  - Failed delivery: TikTok says "returned to the seller" in the courier steps; Shopee says RETURNED. Only then is it back, as Failed Delivery, on that step's day. Lost parcels never come back; a parcel the courier never took goes back to normal Stock; one still moving waits.
  *  - Customer return: TikTok return completed (Return and refund); Shopee return parcel delivered (LOGISTICS_DELIVERY_DONE) and not cancelled. Back as Returned. A refund-only return puts nothing back. An order already back as a failed delivery is not returned again.
  */
-export type Row = { sku: string; product: string; variation: string; stock: number; fd: number; cr: number; sellable: number; unit: number | null; value: number; fdValue: number; crValue: number; perDay: number; coverDays: number | null; order: boolean; short: number };
+export type Row = { sku: string; product: string; variation: string; stock: number; fd: number; cr: number; sellable: number; unit: number | null; value: number; fdValue: number; crValue: number; lost: number; lostValue: number; perDay: number; coverDays: number | null; order: boolean; short: number };
 export type Report = {
   asOf: string; window: { from: string; to: string }; windowDays: number; rows: Row[];
-  totals: { sellable: number; fd: number; cr: number; value: number; fdValue: number; crValue: number };
+  totals: { sellable: number; fd: number; cr: number; lost: number; value: number; fdValue: number; crValue: number; lostValue: number };
   check: {
     firstInbound: string | null; lastInbound: string | null; inboundRows: number; inboundOrders: number; lastUpload: { at: string; name: string | null; rows: number; skipped: number } | null;
     firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null;
@@ -85,6 +85,7 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
           const p = parcels.get(`tiktok|${o.order_id}|`); // what TikTok says happened to the parcel
           if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
           else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref });
+          else if (p?.outcome === "lost") moves.push({ sku, day: back, qty, kind: "lost", ref });
           else if (!p) seen.waiting = (seen.waiting ?? 0) + qty;
         }
       }
@@ -107,6 +108,7 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
         const back = uDay < cDay ? cDay : uDay, p = parcels.get(`shopee|${o.order_sn}|`);
         if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
         else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref });
+        else if (p?.outcome === "lost") moves.push({ sku, day: back, qty, kind: "lost", ref });
         else if (!p) seen.waiting = (seen.waiting ?? 0) + qty;
       }
     }
@@ -121,13 +123,15 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     for (const l of json(r.skus)) put(count, l.seller_sku, 1);
     for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: "cr", ref });
   }
-  const spr = await q<{ return_sn: string; order_sn: string; items: unknown }>(sql`select return_sn, order_sn, items from shopee_returns`);
+  const spr = await q<{ return_sn: string; order_sn: string; items: unknown; at: string }>(sql`select return_sn, order_sn, items, coalesce(remote_updated_at, created_at)::text as at from shopee_returns`);
   for (const r of spr) {
     const ref = `sp:${r.order_sn}`, p = parcels.get(`shopee|${r.order_sn}|${r.return_sn}`);
-    if (failed.has(ref) || p?.outcome !== "returned" || !p.backAt) continue; // back with us only when Shopee says the return parcel was delivered
+    if (failed.has(ref) || (p?.outcome !== "returned" && p?.outcome !== "lost")) continue; // back with us only when Shopee says the return parcel was delivered; lost is counted
+    const day = p.backAt ? dayKL(p.backAt) : dayKL(r.at);
+    if (p.outcome === "returned" && !p.backAt) continue;
     const count = new Map<string, number>();
     for (const i of json(r.items)) { const n = Number(i.qty ?? 0); if (n > 0) put(count, i.sku, n); }
-    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(p.backAt), qty, kind: "cr", ref });
+    for (const [sku, qty] of count) moves.push({ sku, day, qty, kind: p.outcome === "lost" ? "lost" : "cr", ref });
   }
   return { moves, firstTikTok, firstShopee, lastOrderDay };
 }
@@ -158,13 +162,13 @@ export async function stockReport(from: string | null, to: string, today: string
   for (const i of inb) (inbBy.get(i.sku) ?? inbBy.set(i.sku, []).get(i.sku)!).push(i);
 
   const rows: Row[] = [];
-  const t = { sellable: 0, fd: 0, cr: 0, value: 0, fdValue: 0, crValue: 0 };
+  const t = { sellable: 0, fd: 0, cr: 0, lost: 0, value: 0, fdValue: 0, crValue: 0, lostValue: 0 };
   for (const [sku, list] of inbBy) {
     const r = stockOf(sku, list, bySku.get(sku) ?? [], asOf, win);
     const sellable = r.stock + r.fd + r.cr, value = r.stockValue + r.fdValue + r.crValue, perDay = r.sold / windowDays, c = cover(sellable, perDay);
     const n = names.get(sku)!;
-    rows.push({ sku, product: n.product, variation: n.variation, stock: r.stock, fd: r.fd, cr: r.cr, sellable, unit: sellable > 0 ? value / sellable : r.lastUnit, value, fdValue: r.fdValue, crValue: r.crValue, perDay, coverDays: c.days, order: c.order, short: r.short });
-    t.sellable += sellable; t.fd += r.fd; t.cr += r.cr; t.value += value; t.fdValue += r.fdValue; t.crValue += r.crValue;
+    rows.push({ sku, product: n.product, variation: n.variation, stock: r.stock, fd: r.fd, cr: r.cr, sellable, unit: sellable > 0 ? value / sellable : r.lastUnit, value, fdValue: r.fdValue, crValue: r.crValue, lost: r.lost, lostValue: r.lostValue, perDay, coverDays: c.days, order: c.order, short: r.short });
+    t.sellable += sellable; t.fd += r.fd; t.cr += r.cr; t.value += value; t.fdValue += r.fdValue; t.crValue += r.crValue; t.lost += r.lost; t.lostValue += r.lostValue;
   }
   // Order = the order products first appear in the purchase file (not A to Z).
   // What the orders did, and which SKUs on orders are not in the purchase file.
@@ -173,7 +177,7 @@ export async function stockReport(from: string | null, to: string, today: string
   let notYet = 0;
   for (const m of mv.moves) {
     if (m.day > asOf) continue;
-    if (m.kind === "sale") units.sold += m.qty; else if (m.kind === "restock") units.cancelledBack += m.qty; else if (m.kind === "fd") units.failedBack += m.qty; else units.returnedBack += m.qty;
+    if (m.kind === "sale") units.sold += m.qty; else if (m.kind === "restock") units.cancelledBack += m.qty; else if (m.kind === "fd") units.failedBack += m.qty; else if (m.kind === "cr") units.returnedBack += m.qty;
     if (!inbBy.has(m.sku) && m.kind === "sale") unk.set(m.sku, (unk.get(m.sku) ?? 0) + m.qty);
   }
   for (const r of rows) notYet += r.short;

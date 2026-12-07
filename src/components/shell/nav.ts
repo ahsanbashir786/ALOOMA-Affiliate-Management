@@ -28,7 +28,7 @@ export const NAV: NavGroup[] = [
     items: [{ href: "/portal/products", label: "Product", icon: Package, perm: "creators" }],
   },
   {
-    label: "Inventory Sales And PNL",
+    label: "Stock Audit And PNL",
     section: true,
     icon: Warehouse,
     items: [{ href: "/inventory/stock-movement", label: "Stock Movement", icon: Boxes, perm: "stock" }],

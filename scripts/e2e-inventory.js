@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-// Inventory Sales And PNL › Stock Movement. Needs the app on :3100, migrated test DB, DATABASE_URL, and XLSX=path to the purchase file.
+// Stock Audit And PNL › Stock Movement. Needs the app on :3100, migrated test DB, DATABASE_URL, and XLSX=path to the purchase file.
 // Fixture orders for one real SKU from the file are checked against a separate, simple lot-by-lot calculation written here.
 const { chromium } = require("playwright");
 const postgres = require("postgres");
@@ -20,7 +20,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
 
   // 1. Menu + upload
   await p.goto(BASE + "/affiliate", { waitUntil: "networkidle" });
-  ok((await p.locator("nav a[href='/inventory/stock-movement']").count()) > 0, "menu: Inventory Sales And PNL › Stock Movement exists");
+  ok((await p.locator("nav a[href='/inventory/stock-movement']").count()) > 0, "menu: Stock Audit And PNL › Stock Movement exists");
   await p.goto(URL0, { waitUntil: "networkidle" });
   const up = async () => { await p.setInputFiles("[data-testid=inv-file]", process.env.XLSX); await p.getByTestId("inv-go").click(); await p.getByTestId("inv-result").waitFor({ timeout: 60000 }); return p.getByTestId("inv-result").innerText(); };
   await p.setInputFiles("[data-testid=inv-file]", process.env.XLSX);
@@ -162,6 +162,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const pa = (await rowAt(add(D, 10))).stock;
   ok(pb - pa === 6, `cancelled with a parcel: not yet checked (2) and lost (4) stay out of stock, never picked up (3) goes back: ${pb} → ${pa}`);
   await p.goto(`${URL0}?size=all&to=${add(D, 10)}`, { waitUntil: "networkidle" });
+  ok(/Lost/.test(await p.locator("thead").innerText()) && Number(await p.locator("[data-testid=sm-row]", { hasText: "BOLS-PLW-WH" }).first().locator("[data-k=lost]").innerText()) === 4, "Lost column shows the 4 pcs lost on the way back");
   ok(/pcs of cancelled orders are waiting/.test(await p.getByTestId("sm-parcels").textContent()) && /returned to us/.test(await p.getByTestId("sm-parcels").textContent()), "Data Check says how many pcs wait for the platform and how many came back");
   ok((await p.getByTestId("sm-parcels-update").count()) === 1, "Update Return Status Now button is there");
   // 4. Tiles equal the table
@@ -170,9 +171,9 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const tile = await p.getByTestId("sm-t-sellable").innerText(), tv = await p.getByTestId("sm-t-value").innerText();
   ok(new RegExp(sums.s.toLocaleString("en-MY")).test(tile), `tile Total Sellable Stock matches table sum ${sums.s}`);
   ok(Math.abs(num((tv.match(/RM\s?([\d,\.]+)/) || [])[1]) - sums.v) < 1, `tile Total Stock Value matches table sum ${sums.v.toFixed(2)}`);
-  ok(/FD [\d,]+ · CR [\d,]+/.test(tile) && /FD RM [\d,]+ · CR RM [\d,]+/.test(tv), "tiles show the Failed Delivery and Returned parts");
+  ok(/FD [\d,]+ · CR [\d,]+ · Lost [\d,]+/.test(tile) && /FD RM [\d,]+ · CR RM [\d,]+/.test(tv), "tiles show the Failed Delivery and Returned parts");
   const heads = (await p.locator("[data-testid=sm-table] th").allInnerTexts()).map((x) => x.trim());
-  ok(heads.join("|") === "Product|Variation|SKU|Stock|Failed Delivery|Returned|Total Sellable|Unit Price|Total Price|Sales/Day|Coverage Days|Stock Order", "columns are exactly as asked: " + heads.join(" | "));
+  ok(heads.join("|") === "Product|Variation|SKU|Stock|Failed Delivery|Returned|Lost|Total Sellable|Unit Price|Total Price|Sales/Day|Coverage Days|Stock Order", "columns are exactly as asked: " + heads.join(" | "));
   ok((await p.getByTestId("sm-check").count()) === 1, "Data Check is on the page");
   const stx = await p.getByTestId("sm-statuses").textContent();
   ok(/TikTok orders: status/.test(stx) && /Shopee returns: status/.test(stx) && /CANCELLED \(/.test(stx), "Data Check lists the real status words (" + stx.length + " chars)");
@@ -196,7 +197,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const [dl] = await Promise.all([p.waitForEvent("download"), p.getByTestId("sm-export").click()]);
   const fp = "/tmp/claude-0/export.xlsx"; await dl.saveAs(fp);
   const wbx = new (require("exceljs").Workbook)(); await wbx.xlsx.readFile(fp); const wsx = wbx.worksheets[0];
-  ok(wsx.rowCount === 2 && wsx.getRow(1).getCell(12).value === "Stock Order" && wsx.getRow(2).getCell(3).value === want[2], "Export: Excel with the same columns and the filtered rows (" + dl.suggestedFilename() + ")");
+  ok(wsx.rowCount === 2 && wsx.getRow(1).getCell(13).value === "Stock Order" && wsx.getRow(2).getCell(3).value === want[2], "Export: Excel with the same columns and the filtered rows (" + dl.suggestedFilename() + ")");
   const [dl2] = await Promise.all([p.waitForEvent("download"), (async () => { await p.goto(`${URL0}?size=all`, { waitUntil: "networkidle" }); await p.getByTestId("sm-export").click(); })()]);
   await dl2.saveAs(fp); const w2 = new (require("exceljs").Workbook)(); await w2.xlsx.readFile(fp);
   ok(w2.worksheets[0].rowCount === 1 + (await p.locator("[data-testid=sm-row]").count()), "Export without filter has every SKU");

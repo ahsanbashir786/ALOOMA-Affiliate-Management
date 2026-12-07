@@ -41,9 +41,9 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
         <Card><EmptyState title="No Purchases Yet" description="Upload the purchase Excel (Upload Purchases, top right) to see stock." /></Card>
       ) : (
         <>
-          <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Sales/Day = average of the last {r.windowDays} days up to then{from <= "2000-01-01" ? " (since the very first order)" : ""}.</p>
+          <p className="text-[13px] text-ink-3" data-testid="sm-asof">Stock as at the end of {fmtDayLabel(r.asOf)}. FD = Failed Delivery, CR = Returned by customer (both are inside the totals). Lost = lost on the way back; it is not in the totals. Sales/Day = average of the last {r.windowDays} days up to then{from <= "2000-01-01" ? " (since the very first order)" : ""}.</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            <StatTile icon={Boxes} label="Total Sellable Stock" testId="sm-t-sellable" value={fmtInt(t.sellable)} note={`FD ${fmtInt(t.fd)} · CR ${fmtInt(t.cr)}`} />
+            <StatTile icon={Boxes} label="Total Sellable Stock" testId="sm-t-sellable" value={fmtInt(t.sellable)} note={`FD ${fmtInt(t.fd)} · CR ${fmtInt(t.cr)} · Lost ${fmtInt(t.lost)}`} />
             <StatTile icon={Wallet} tone="good" label="Total Stock Value" testId="sm-t-value" value={fmtRM(t.value, 2)} note={`FD ${fmtRM(t.fdValue, 0)} · CR ${fmtRM(t.crValue, 0)}`} />
           </div>
           <Card>
@@ -56,14 +56,14 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1100px] border-collapse" data-testid="sm-table">
                 <thead><tr>
-                  <Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Stock</Th><Th align="right">Failed Delivery</Th><Th align="right">Returned</Th><Th align="right">Total Sellable</Th>
+                  <Th>Product</Th><Th>Variation</Th><Th>SKU</Th><Th align="right">Stock</Th><Th align="right">Failed Delivery</Th><Th align="right">Returned</Th><Th align="right">Lost</Th><Th align="right">Total Sellable</Th>
                   <Th align="right">Unit Price</Th><Th align="right">Total Price</Th><Th align="right">Sales/Day</Th><Th align="right">Coverage Days</Th><Th>Stock Order</Th>
                 </tr></thead>
                 <tbody>
                   {pg.rows.map((x) => (
                     <tr key={x.sku} data-testid="sm-row" data-sku={x.sku}>
                       <Td className="max-w-[220px] truncate">{x.product}</Td><Td>{x.variation}</Td><Td className="font-mono text-[12px]">{x.sku}</Td>
-                      <Td align="right" data-k="stock">{fmtInt(x.stock)}</Td><Td align="right" data-k="fd">{fmtInt(x.fd)}</Td><Td align="right" data-k="cr">{fmtInt(x.cr)}</Td>
+                      <Td align="right" data-k="stock">{fmtInt(x.stock)}</Td><Td align="right" data-k="fd">{fmtInt(x.fd)}</Td><Td align="right" data-k="cr">{fmtInt(x.cr)}</Td><Td align="right" data-k="lost">{fmtInt(x.lost)}</Td>
                       <Td align="right" className="font-semibold" data-k="sellable">{fmtInt(x.sellable)}</Td>
                       <Td align="right" data-k="unit">{x.unit == null ? "–" : fmtRM(x.unit, 2)}</Td><Td align="right" data-k="value">{fmtRM(x.value, 2)}</Td>
                       <Td align="right" data-k="perday">{dec(x.perDay)}</Td><Td align="right" data-k="cover">{x.coverDays == null ? "–" : fmtInt(Math.round(x.coverDays))}</Td>

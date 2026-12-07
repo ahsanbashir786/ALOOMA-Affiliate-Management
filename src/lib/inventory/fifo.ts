@@ -7,18 +7,19 @@
 //      restock = an order cancelled before it shipped (plain Stock again),
 //      fd      = a parcel that was shipped but delivery failed and it came back (Failed Delivery),
 //      cr      = a customer return that came back (Returned).
+//    lost = goods lost on the way back: never put back, only counted (Lost).
 //    They are sellable again, and are used oldest first together with everything else.
 //  - On the same day: inbound first, then returns, then sales.
 //  - If a sale finds no stock (orders older than the first inbound), the stock shows negative until stock arrives; the missing units are cost RM 0 and are counted, never hidden.
 
 export type Inbound = { sku: string; day: string; qty: number; unit: number; order: number };
-export type Kind = "sale" | "restock" | "fd" | "cr";
+export type Kind = "sale" | "restock" | "fd" | "cr" | "lost";
 export type Move = { sku: string; day: string; qty: number; kind: Kind; ref: string };
-export type SkuState = { stock: number; fd: number; cr: number; stockValue: number; fdValue: number; crValue: number; short: number };
+export type SkuState = { stock: number; fd: number; cr: number; stockValue: number; fdValue: number; crValue: number; short: number; lost: number; lostValue: number };
 export type SkuResult = SkuState & { sold: number; lastUnit: number | null };
 
 type Layer = { day: string; qty: number; unit: number; kind: "stock" | "fd" | "cr"; seq: number };
-const RANK: Record<Kind | "in", number> = { in: 0, restock: 1, fd: 1, cr: 1, sale: 2 };
+const RANK: Record<Kind | "in", number> = { in: 0, restock: 1, fd: 1, cr: 1, lost: 1, sale: 2 };
 
 /**
  * Stock of one SKU at the end of `asOf`. `window` is the days whose sales make Sales/Day: units sold on those days that did not later come back.
@@ -34,7 +35,7 @@ export function stockOf(sku: string, inbound: Inbound[], moves: Move[], asOf: st
   const took = new Map<string, { q: number; cost: number }>(); // what each order's units cost when they left
   const saleDay = new Map<string, { day: string; qty: number }>();
   const back = new Map<string, number>();
-  let sold = 0;
+  let sold = 0, lost = 0, lostValue = 0;
   for (const e of evs) {
     if (e.in) {
       const i = e.in; lastUnit = i.unit;
@@ -52,6 +53,10 @@ export function stockOf(sku: string, inbound: Inbound[], moves: Move[], asOf: st
       if (need > 0) short += need;
       const prev = took.get(m.ref) ?? { q: 0, cost: 0 }; took.set(m.ref, { q: prev.q + m.qty, cost: prev.cost + cost });
       const sd = saleDay.get(m.ref); saleDay.set(m.ref, { day: m.day, qty: (sd?.qty ?? 0) + m.qty });
+    } else if (m.kind === "lost") {
+      // Lost on the way back (failed delivery or customer return): it stays out of stock and is only counted here.
+      const t = took.get(m.ref);
+      lost += m.qty; lostValue += m.qty * (t && t.q > 0 ? t.cost / t.q : lastUnit ?? 0);
     } else {
       const t = took.get(m.ref);
       const unit = t && t.q > 0 ? t.cost / t.q : lastUnit ?? 0;
@@ -62,7 +67,7 @@ export function stockOf(sku: string, inbound: Inbound[], moves: Move[], asOf: st
   for (const [ref, s] of saleDay) if (window && s.day >= window.from && s.day <= window.to) sold += Math.max(0, s.qty - (back.get(ref) ?? 0));
   const sum = (k: Layer["kind"]) => layers.filter((l) => l.kind === k).reduce((a, l) => ({ q: a.q + l.qty, v: a.v + l.qty * l.unit }), { q: 0, v: 0 });
   const s = sum("stock"), f = sum("fd"), c = sum("cr");
-  return { stock: s.q - short, fd: f.q, cr: c.q, stockValue: s.v, fdValue: f.v, crValue: c.v, short, sold, lastUnit };
+  return { stock: s.q - short, fd: f.q, cr: c.q, stockValue: s.v, fdValue: f.v, crValue: c.v, short, lost, lostValue, sold, lastUnit };
 }
 
 /** Days of cover and whether to order: Yes when the stock lasts fewer than 60 days. No sales = no cover figure and No. */
