@@ -12,6 +12,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
 
 (async () => {
   await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
+  await db`delete from inv_inbound`;
   const b = await chromium.launch(); const errs = [];
   const p = await (await b.newContext({ viewport: { width: 1500, height: 1000 } })).newPage(); p.on("pageerror", (e) => errs.push(e.message));
   await p.goto(BASE + "/login"); await p.fill("input[name=email]", "owner@test.local"); await p.fill("input[name=password]", "Passw0rd!test");
@@ -21,7 +22,14 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   await p.goto(BASE + "/affiliate", { waitUntil: "networkidle" });
   ok((await p.locator("nav a[href='/inventory/stock-movement']").count()) > 0, "menu: Inventory Sales And PNL › Stock Movement exists");
   await p.goto(URL0, { waitUntil: "networkidle" });
-  const up = async () => { await p.setInputFiles("[data-testid=inv-file]", process.env.XLSX); await p.getByTestId("inv-result").waitFor({ timeout: 60000 }); return p.getByTestId("inv-result").innerText(); };
+  const up = async () => { await p.setInputFiles("[data-testid=inv-file]", process.env.XLSX); await p.getByTestId("inv-go").click(); await p.getByTestId("inv-result").waitFor({ timeout: 60000 }); return p.getByTestId("inv-result").innerText(); };
+  await p.setInputFiles("[data-testid=inv-file]", process.env.XLSX);
+  await p.waitForTimeout(1500);
+  const [pre] = await db`select count(*)::int c from inv_inbound`;
+  ok((await p.getByTestId("inv-name").count()) === 1 && (await p.getByTestId("inv-go").count()) === 1 && (await p.getByTestId("inv-b-choose").isEnabled()), "choosing a file only shows its name and an Upload button; the Bundles button is untouched");
+  ok(pre.c === 0, "nothing is uploaded until Upload is pressed");
+  const boxes = await p.evaluate(() => { const a = document.querySelector("[data-testid=inv-go]").getBoundingClientRect(), b = document.querySelector("[data-testid=inv-b-choose]").getBoundingClientRect(); return Math.abs(a.top - b.top) < 12; });
+  ok(boxes, "Upload Purchases and Upload Bundles sit side by side");
   const r1 = await up();
   const [c1] = await db`select count(*)::int c, coalesce(sum(qty),0)::int q, count(distinct order_no)::int o from inv_inbound`;
   ok(/Saved 779 rows/.test(r1) && c1.c === 779 && c1.o === 31, `upload: 779 rows from 31 orders saved (${r1.split("\n")[0]})`);
@@ -85,7 +93,7 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   ok(r.order === (cov < 60 ? "Yes" : "No"), `Stock Order is ${r.order} for ${cov.toFixed(0)} days (rule: Yes under 60)`);
   // 3a. The three real bundle files, one by one
   await p.goto(URL0, { waitUntil: "networkidle" });
-  for (const f of (process.env.BUNDLES || "").split(",").filter(Boolean)) { await p.setInputFiles("[data-testid=inv-bfile]", f); await p.waitForFunction(() => /Saved \d+ bundles/.test(document.querySelector("[data-testid=inv-bresult]")?.textContent ?? "") , null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(800); }
+  for (const f of (process.env.BUNDLES || "").split(",").filter(Boolean)) { await p.setInputFiles("[data-testid=inv-b-file]", f); await p.getByTestId("inv-b-go").click(); await p.waitForFunction(() => /Saved \d+ bundles/.test(document.querySelector("[data-testid=inv-b-result]")?.textContent ?? "") , null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(800); }
   const [bs] = await db`select count(distinct set_sku)::int n from inv_bundles where set_sku not like 'FX-%'`;
   ok(!process.env.BUNDLES || bs.n === 146, `three real bundle files uploaded one by one: ${bs.n} sets saved (72 + 72 + 2)`);
   // 3b. Alternate SKU (FBS-, SH-) and bundles
@@ -94,8 +102,8 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   ws.addRow(["x", "y", "FX-" + X + "-2PCS", X]); ws.addRow(["x", "y", "FX-" + X + "-2PCS", X]);
   const bf = "/tmp/claude-0/fx-bundle.xlsx"; await wb.xlsx.writeFile(bf);
   await p.goto(URL0, { waitUntil: "networkidle" });
-  await p.setInputFiles("[data-testid=inv-bfile]", bf); await p.getByTestId("inv-bresult").waitFor({ timeout: 30000 });
-  ok(/Saved 1 bundles/.test(await p.getByTestId("inv-bresult").innerText()), "bundle upload: header on row 2 is found; repeated part rows count as 2");
+  await p.setInputFiles("[data-testid=inv-b-file]", bf); await p.getByTestId("inv-b-go").click(); await p.getByTestId("inv-b-result").waitFor({ timeout: 30000 });
+  ok(/Saved 1 bundles/.test(await p.getByTestId("inv-b-result").innerText()), "bundle upload: header on row 2 is found; repeated part rows count as 2");
   const [bq] = await db`select qty from inv_bundles where set_sku = ${"FX-" + X + "-2PCS"} and part_sku = ${X}`;
   ok(bq && bq.qty === 2, "bundle saved as 2 x " + X);
   const before = (await rowAt(add(D, 10))).stock;

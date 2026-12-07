@@ -35,7 +35,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Stock Movement" actions={<div className="flex flex-wrap items-start gap-2"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} emptyKey="30d" emptyLabel="Last 30 days" presets={["lifetime", "today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
+      <PageHeader title="Stock Movement" actions={<div className="flex flex-wrap items-start justify-end gap-2 xl:flex-nowrap"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} emptyKey="30d" emptyLabel="Last 30 days" presets={["lifetime", "today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
       {c.inboundRows === 0 ? (
         <Card><EmptyState title="No Purchases Yet" description="Upload the purchase Excel (Upload Purchases, top right) to see stock." /></Card>
       ) : (
