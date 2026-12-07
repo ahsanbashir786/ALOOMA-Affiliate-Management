@@ -57,6 +57,8 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const sp = (id, st, c, u, n) => db`insert into shopee_orders (order_sn, status, created_at, remote_updated_at, items) values (${id}, ${st}, ${ts(c)}::text::timestamptz, ${ts(u)}::text::timestamptz, ${JSON.stringify([{ sku: X, qty: n }])}::jsonb)`;
   await sp("FX-S1", "COMPLETED", add(D, 2), add(D, 5), 5);
   await sp("FX-S2", "COMPLETED", add(D, 2), add(D, 5), 1);
+  await db`delete from inv_parcels where order_id like 'FX%'`;
+  await db`insert into inv_parcels (platform, order_id, ref, kind, outcome, back_at, last_step) values ('tiktok','FX-T3','','failed','returned', ${ts(add(D, 4))}::text::timestamptz, 'Your package has been returned to the seller in Subang Jaya.'), ('shopee','FX-S2','FX-R1','return','returned', ${ts(add(D, 6))}::text::timestamptz, 'LOGISTICS_DELIVERY_DONE')`;
   await db`insert into shopee_returns (return_sn, order_sn, status, created_at, remote_updated_at, items) values ('FX-R1','FX-S2','ACCEPTED', ${ts(add(D, 5))}::text::timestamptz, ${ts(add(D, 6))}::text::timestamptz, ${JSON.stringify([{ sku: X, qty: 1 }])}::jsonb)`;
 
   // independent calculation: lots sorted by date, oldest first
@@ -153,6 +155,15 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const main = await p.locator("main").innerText();
   ok(/Non-Waterproof/.test(main) && !/Non-waterproof/.test(main), "Non-Waterproof is written with a capital W");
   ok((await p.getByTestId("inv-choose").count()) === 1 && (await p.locator("main svg.lucide-info").count()) === 0, "no info signs next to the upload buttons");
+  // 3e. Parcel status decides what comes back: waiting, never picked up, lost
+  const pb = (await rowAt(add(D, 10))).stock;
+  await tt("FX-W", "CANCELLED", add(D, 9), add(D, 9), 2, "TRKW"); await tt("FX-N", "CANCELLED", add(D, 9), add(D, 9), 3, "TRKN"); await tt("FX-L", "CANCELLED", add(D, 9), add(D, 9), 4, "TRKL");
+  await db`insert into inv_parcels (platform, order_id, ref, kind, outcome, last_step) values ('tiktok','FX-N','','failed','not_picked','Your package delivery was canceled.'), ('tiktok','FX-L','','failed','lost','Your package was lost.')`;
+  const pa = (await rowAt(add(D, 10))).stock;
+  ok(pb - pa === 6, `cancelled with a parcel: not yet checked (2) and lost (4) stay out of stock, never picked up (3) goes back: ${pb} → ${pa}`);
+  await p.goto(`${URL0}?size=all&to=${add(D, 10)}`, { waitUntil: "networkidle" });
+  ok(/pcs of cancelled orders are waiting/.test(await p.getByTestId("sm-parcels").textContent()) && /returned to us/.test(await p.getByTestId("sm-parcels").textContent()), "Data Check says how many pcs wait for the platform and how many came back");
+  ok((await p.getByTestId("sm-parcels-update").count()) === 1, "Update Return Status Now button is there");
   // 4. Tiles equal the table
   await p.goto(`${URL0}?size=all&to=${add(D, 10)}&from=${add(D, -19)}`, { waitUntil: "networkidle" });
   const sums = await p.$$eval("[data-testid=sm-row]", (rs) => ({ s: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=sellable]").innerText.replace(/[^0-9\-]/g, "")), 0), v: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=value]").innerText.replace(/[^0-9.\-]/g, "")), 0) }));
@@ -197,6 +208,6 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const oks = await p.$$eval("[data-testid=sm-row] [data-k=order]", (x) => x.map((y) => y.innerText.trim()));
   ok(oks.length > 0 && oks.every((v) => v === "Yes") && (await p.locator(`[data-sku="${X}"]`).count()) === 1, `filter Stock Order: Yes shows only Yes rows (${oks.length}), incl. the fast-selling fixture SKU`);
   ok(errs.length === 0, "no page errors" + (errs.length ? " " + errs[0] : ""));
-  await db`delete from inv_alternates where alt_sku like 'FX-%'`; await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
+  await db`delete from inv_parcels where order_id like 'FX%'`; await db`delete from inv_alternates where alt_sku like 'FX-%'`; await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
   console.log(`\n${pass} passed, ${fail} failed`); await b.close(); await db.end(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

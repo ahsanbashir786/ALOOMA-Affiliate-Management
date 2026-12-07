@@ -12,10 +12,9 @@ import { expandSku, resolveSku, type Alternates, type Bundles } from "./sku";
  * When an order takes stock out (the rules, in one place):
  *  - SKUs: FBS- and SH- at the start of a SKU are dropped (FBS-QUILT-C-WH is QUILT-C-WH). A bundle SKU takes each of its parts out (WP-PP-WH-2PCS = 2 x WP-PP-WH); its returns put each part back.
  *  - TikTok: any order except UNPAID / ON_HOLD, from the day it is created (one line = one piece). Shopee: any order except UNPAID, from the day it is created.
- *  - Cancelled before it shipped: out on the day created, back to Stock on the day it was cancelled. (TikTok: no tracking number. Shopee: no shipping fee charged.)
- *  - Cancelled after it shipped = delivery failed: back as Failed Delivery on the day it was cancelled (the day the parcel came back).
- *  - Customer return: a return where the goods come back (TikTok: Return, completed. Shopee: accepted, closed, completed or refund paid), back as Returned on the day of its last update.
- *    A refund-only return puts nothing back. An order that already came back as a failed delivery is not returned again.
+ *  - Cancelled before it shipped (TikTok: no tracking number): out on the day created, back to Stock on the day it was cancelled.
+ *  - Failed delivery: TikTok says "returned to the seller" in the courier steps; Shopee says RETURNED. Only then is it back, as Failed Delivery, on that step's day. Lost parcels never come back; a parcel the courier never took goes back to normal Stock; one still moving waits.
+ *  - Customer return: TikTok return completed (Return and refund); Shopee return parcel delivered (LOGISTICS_DELIVERY_DONE) and not cancelled. Back as Returned. A refund-only return puts nothing back. An order already back as a failed delivery is not returned again.
  */
 export type Row = { sku: string; product: string; variation: string; stock: number; fd: number; cr: number; sellable: number; unit: number | null; value: number; fdValue: number; crValue: number; perDay: number; coverDays: number | null; order: boolean; short: number };
 export type Report = {
@@ -28,6 +27,8 @@ export type Report = {
     unknown: { sku: string; units: number }[]; notYetStocked: number;
     /** The real status words in the synced orders and returns, so the rules can be checked against them. */
     statuses: { label: string; items: { k: string; n: number }[] }[];
+    /** What the platforms said about parcels: failed deliveries (cancelled orders that had a parcel) and customer returns. */
+    parcels: { rows: { label: string; n: number }[]; waitingPieces: number; lastCheck: string | null };
     alternates: number;
     bundles: { sets: number; lines: number; lastUpload: { at: string; name: string | null; sets: number } | null };
   };
@@ -52,7 +53,13 @@ export async function loadAlternates(): Promise<Alternates> {
   return new Map(r.map((x) => [x.alt_sku, x.parent_sku]));
 }
 
-export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bundleLines: number }): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
+type Parcel = { outcome: string; backAt: string | null };
+export async function loadParcels(): Promise<Map<string, Parcel>> {
+  const r = await q<{ platform: string; order_id: string; ref: string; outcome: string; back_at: string | null }>(sql`select platform, order_id, ref, outcome, back_at::text as back_at from inv_parcels`);
+  return new Map(r.map((x) => [`${x.platform}|${x.order_id}|${x.ref}`, { outcome: x.outcome, backAt: x.back_at }]));
+}
+
+export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bundleLines: number; waiting?: number }, parcels: Map<string, Parcel> = new Map()): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
   const put = (m: Map<string, number>, raw: unknown, n: number) => { for (const e of expandSku(raw, n, bundles, alts)) { m.set(e.sku, (m.get(e.sku) ?? 0) + e.qty); if (e.bundle) seen.bundleLines++; } };
   const moves: Move[] = [];
   let firstTikTok: string | null = null, firstShopee: string | null = null, lastOrderDay: string | null = null;
@@ -71,12 +78,20 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     const ref = `tt:${o.order_id}`;
     for (const [sku, qty] of count) {
       moves.push({ sku, day: cDay, qty, kind: "sale", ref });
-      if (st === "CANCELLED") { const shipped = has(o.tracking_number); if (shipped) failed.add(ref); moves.push({ sku, day: uDay < cDay ? cDay : uDay, qty, kind: shipped ? "fd" : "restock", ref }); }
+      if (st === "CANCELLED") {
+        const back = uDay < cDay ? cDay : uDay;
+        if (!has(o.tracking_number)) moves.push({ sku, day: back, qty, kind: "restock", ref }); // cancelled before it was shipped
+        else {
+          const p = parcels.get(`tiktok|${o.order_id}|`); // what TikTok says happened to the parcel
+          if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
+          else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref });
+          else if (!p) seen.waiting = (seen.waiting ?? 0) + qty;
+        }
+      }
     }
   }
-  const sp = await q<{ order_sn: string; status: string | null; created_at: string; remote_updated_at: string | null; items: unknown; ship: string | null; rev: string | null }>(sql`
-    select o.order_sn, o.status, o.created_at, o.remote_updated_at, o.items, e.actual_shipping_fee as ship, e.reverse_shipping_fee as rev
-    from shopee_orders o left join shopee_escrow e on e.order_sn = o.order_sn`);
+  const sp = await q<{ order_sn: string; status: string | null; created_at: string; remote_updated_at: string | null; items: unknown }>(sql`
+    select o.order_sn, o.status, o.created_at, o.remote_updated_at, o.items from shopee_orders o`);
   for (const o of sp) {
     const st = String(o.status ?? "").toUpperCase();
     if (NOT_OUT_SP.has(st)) continue;
@@ -86,29 +101,33 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     note(cDay, true);
     const ref = `sp:${o.order_sn}`;
     const cancelled = st === "CANCELLED" || st === "IN_CANCEL";
-    const shipped = Number(o.ship ?? 0) !== 0 || Number(o.rev ?? 0) !== 0;
     for (const [sku, qty] of count) {
       moves.push({ sku, day: cDay, qty, kind: "sale", ref });
-      if (cancelled) { if (shipped) failed.add(ref); moves.push({ sku, day: uDay < cDay ? cDay : uDay, qty, kind: shipped ? "fd" : "restock", ref }); }
+      if (cancelled) {
+        const back = uDay < cDay ? cDay : uDay, p = parcels.get(`shopee|${o.order_sn}|`);
+        if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
+        else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref });
+        else if (!p) seen.waiting = (seen.waiting ?? 0) + qty;
+      }
     }
   }
   // Customer returns: only goods that came back.
   const ttr = await q<{ order_id: string; skus: unknown; at: string }>(sql`
     select order_id, skus, coalesce(updated_at, created_at) as at from tt_returns
-    where order_id is not null and coalesce(upper(return_type), '') like '%RETURN%' and coalesce(upper(status), '') ~ '(COMPLETE|SUCCESS)' and coalesce(upper(status), '') !~ '(CANCEL|REJECT)'`);
+    where order_id is not null and coalesce(upper(return_type), '') like '%RETURN%' and coalesce(upper(status), '') = 'RETURN_OR_REFUND_REQUEST_COMPLETE'`);
   for (const r of ttr) {
     const ref = `tt:${r.order_id}`; if (failed.has(ref) || !r.at) continue;
     const count = new Map<string, number>();
     for (const l of json(r.skus)) put(count, l.seller_sku, 1);
     for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: "cr", ref });
   }
-  const spr = await q<{ order_sn: string; items: unknown; at: string }>(sql`
-    select order_sn, items, coalesce(remote_updated_at, created_at) as at from shopee_returns where status in ('ACCEPTED', 'CLOSED', 'COMPLETED', 'REFUND_PAID')`);
+  const spr = await q<{ return_sn: string; order_sn: string; items: unknown }>(sql`select return_sn, order_sn, items from shopee_returns`);
   for (const r of spr) {
-    const ref = `sp:${r.order_sn}`; if (failed.has(ref) || !r.at) continue;
+    const ref = `sp:${r.order_sn}`, p = parcels.get(`shopee|${r.order_sn}|${r.return_sn}`);
+    if (failed.has(ref) || p?.outcome !== "returned" || !p.backAt) continue; // back with us only when Shopee says the return parcel was delivered
     const count = new Map<string, number>();
     for (const i of json(r.items)) { const n = Number(i.qty ?? 0); if (n > 0) put(count, i.sku, n); }
-    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: "cr", ref });
+    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(p.backAt), qty, kind: "cr", ref });
   }
   return { moves, firstTikTok, firstShopee, lastOrderDay };
 }
@@ -120,9 +139,9 @@ export async function loadInbound(alts?: Alternates) {
 }
 
 export async function stockReport(from: string | null, to: string, today: string): Promise<Report> {
-  const [bundles, alts] = await Promise.all([loadBundles(), loadAlternates()]);
-  const seen = { bundleLines: 0 };
-  const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen)]);
+  const [bundles, alts, parcels] = await Promise.all([loadBundles(), loadAlternates(), loadParcels()]);
+  const seen: { bundleLines: number; waiting?: number } = { bundleLines: 0 };
+  const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen, parcels)]);
   const asOf = to > today ? today : to;
   // Lifetime = from the very first order up to the end date.
   const first = [mv.firstTikTok, mv.firstShopee].filter((x): x is string => !!x).sort()[0] ?? inbound.map((i) => i.day).sort()[0] ?? asOf;
@@ -167,6 +186,9 @@ export async function stockReport(from: string | null, to: string, today: string
     cnt("Shopee orders: status", sql`select status as k, count(*)::int as n from shopee_orders group by 1 order by 2 desc`),
     cnt("Shopee returns: status", sql`select status as k, count(*)::int as n from shopee_returns group by 1 order by 2 desc`),
   ]);
+  const pr = await q<{ platform: string; kind: string; outcome: string; n: number }>(sql`select platform, kind, outcome, count(*)::int as n from inv_parcels group by 1, 2, 3 order by 1, 2, 3`);
+  const lastP = (await q<{ t: string | null }>(sql`select max(checked_at)::text as t from inv_parcels`))[0]?.t ?? null;
+  const OUT: Record<string, string> = { returned: "returned to us", not_picked: "never picked up (back to stock)", lost: "lost", in_progress: "still moving or unclear (not back yet)", none: "cancelled or rejected" };
   const bu = (await q<{ at: string; file_name: string | null; set_count: number }>(sql`select uploaded_at::text as at, file_name, set_count from inv_bundle_uploads order by id desc limit 1`))[0];
   return {
     asOf, window: win, windowDays, rows, totals: t,
@@ -174,6 +196,7 @@ export async function stockReport(from: string | null, to: string, today: string
       firstInbound: inbound.map((i) => i.day).sort()[0] ?? null, lastInbound: inbound.map((i) => i.day).sort().pop() ?? null, inboundRows: inbound.length, inboundOrders: new Set(inbound.map((i) => i.order)).size,
       lastUpload: up ? { at: up.at, name: up.file_name, rows: up.row_count, skipped: up.skipped } : null,
       firstTikTok: mv.firstTikTok, firstShopee: mv.firstShopee, lastOrderDay: mv.lastOrderDay, units,
+      parcels: { rows: pr.map((x) => ({ label: `${x.platform === "tiktok" ? "TikTok" : "Shopee"} ${x.kind === "failed" ? "failed delivery" : "customer return"}: ${OUT[x.outcome] ?? x.outcome}`, n: Number(x.n) })), waitingPieces: seen.waiting ?? 0, lastCheck: lastP },
       statuses, alternates: alts.size,
       bundles: { sets: bundles.size, lines: seen.bundleLines, lastUpload: bu ? { at: bu.at, name: bu.file_name, sets: bu.set_count } : null },
       unknown: [...unk].map(([sku, units]) => ({ sku, units })).sort((a, b) => b.units - a.units), notYetStocked: notYet,

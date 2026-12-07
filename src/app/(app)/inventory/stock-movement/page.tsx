@@ -6,6 +6,7 @@ import { StatTile } from "@/components/ui/stat-tile";
 import { DatesPicker } from "@/components/ui/range-picker";
 import { Pagination } from "@/components/ui/pagination";
 import { UploadInbound } from "@/components/inventory/upload-inbound";
+import { UpdateParcels } from "@/components/inventory/update-parcels";
 import { SkuSearch } from "@/components/inventory/sku-search";
 import { filterRows, stockReport } from "@/lib/inventory/load";
 import { pageOf, sizeFrom } from "@/lib/paging";
@@ -85,6 +86,13 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               {c.notYetStocked > 0 && <li className="text-warn">{fmtInt(c.notYetStocked)} pcs were sold before any stock was recorded (shown as zero stock until the next inbound covers them).</li>}
               {c.unknown.length > 0 && <li className="text-warn" data-testid="sm-unknown">SKUs on orders but not in the purchase file ({c.unknown.length}): {c.unknown.map((u) => `${u.sku} (${u.units})`).join(", ")}. If one is the same product written another way, add it with Upload Alternate SKU.</li>}
             </ul>
+            <div className="mt-3 border-t border-line pt-3" data-testid="sm-parcels">
+              <p className="font-medium text-ink">Failed Delivery And Returned: What The Platforms Say</p>
+              <p className="mt-1">A failed delivery comes back only when TikTok says &ldquo;returned to the seller&rdquo; or Shopee says RETURNED. A customer return comes back only when the return is completed (TikTok) or its parcel is delivered (Shopee).{c.parcels.lastCheck ? ` Last asked: ${new Date(c.parcels.lastCheck).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.` : " Not asked yet."}</p>
+              {c.parcels.rows.length > 0 && <ul className="mt-1.5 grid gap-x-6 sm:grid-cols-2">{c.parcels.rows.map((x) => <li key={x.label}>{x.label}: <span className="font-medium text-ink">{fmtInt(x.n)}</span></li>)}</ul>}
+              {c.parcels.waitingPieces > 0 && <p className="mt-1.5 text-warn" data-testid="sm-waiting">{fmtInt(c.parcels.waitingPieces)} pcs of cancelled orders are waiting to be checked with the platform (nothing is put back for them yet).</p>}
+              {!user.readOnly && <UpdateParcels />}
+            </div>
             <div className="mt-3 border-t border-line pt-3" data-testid="sm-statuses">
               <p className="font-medium text-ink">Status Words In Your Orders (what the rules read)</p>
               {c.statuses.map((g) => (
