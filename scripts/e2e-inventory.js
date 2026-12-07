@@ -114,6 +114,19 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   ok(before - after === 7, `FBS-bundle x3 (= 6 pcs) + SH- alternate x1 take 7 pcs from ${X}: ${before} → ${after}`);
   await p.goto(`${URL0}?size=all&to=${add(D, 10)}`, { waitUntil: "networkidle" });
   ok(/Bundles: \d+ bundle SKUs saved/.test(await p.getByTestId("sm-bundles").textContent()), "Data Check line counts the saved bundles");
+  // 3c. Alternate SKU upload (an alternate of a product, and of a bundle), also with FBS-/SH- in front
+  const wa = new ExcelJS.Workbook(); const sa = wa.addWorksheet("Alt");
+  sa.addRow(["Name", "Parent SKU", "Alternate SKU"]); sa.addRow(["x", X, "FX-ALT-X"]); sa.addRow(["x", "FX-" + X + "-2PCS", "FX-ALT-SET"]); sa.addRow(["x", X, ""]); sa.addRow(["x", X, X]);
+  const af = "/tmp/claude-0/fx-alt.xlsx"; await wa.xlsx.writeFile(af);
+  await p.goto(URL0, { waitUntil: "networkidle" });
+  await p.setInputFiles("[data-testid=inv-a-file]", af); await p.getByTestId("inv-a-go").click(); await p.getByTestId("inv-a-result").waitFor({ timeout: 30000 });
+  const rt = await p.getByTestId("inv-a-result").innerText();
+  ok(/Saved 2 alternate SKUs/.test(rt) && /Skipped 1/.test(rt), "alternate upload: 2 saved, blank row ignored, 'same as parent' row reported (" + rt.replace(/\n/g, " ") + ")");
+  const b2 = (await rowAt(add(D, 10))).stock;
+  await sp("FX-S4", "COMPLETED", add(D, 8), add(D, 8), 0).catch(() => {});
+  await db`update shopee_orders set items = ${JSON.stringify([{ sku: "FBS-fx-alt-x", qty: 1 }, { sku: "SH-FX-ALT-SET", qty: 2 }])}::jsonb where order_sn = 'FX-S4'`;
+  const a2 = (await rowAt(add(D, 10))).stock;
+  ok(b2 - a2 === 5, `alternate of a product (x1) and alternate of a bundle (2 sets = 4 pcs), both with FBS-/SH- in front, take 5 pcs: ${b2} → ${a2}`);
   // 4. Tiles equal the table
   await p.goto(`${URL0}?size=all&to=${add(D, 10)}&from=${add(D, -19)}`, { waitUntil: "networkidle" });
   const sums = await p.$$eval("[data-testid=sm-row]", (rs) => ({ s: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=sellable]").innerText.replace(/[^0-9\-]/g, "")), 0), v: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=value]").innerText.replace(/[^0-9.\-]/g, "")), 0) }));
@@ -153,6 +166,6 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const oks = await p.$$eval("[data-testid=sm-row] [data-k=order]", (x) => x.map((y) => y.innerText.trim()));
   ok(oks.length > 0 && oks.every((v) => v === "Yes") && (await p.locator(`[data-sku="${X}"]`).count()) === 1, `filter Stock Order: Yes shows only Yes rows (${oks.length}), incl. the fast-selling fixture SKU`);
   ok(errs.length === 0, "no page errors" + (errs.length ? " " + errs[0] : ""));
-  await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
+  await db`delete from inv_alternates where alt_sku like 'FX-%'`; await db`delete from inv_bundles where set_sku like 'FX-%'`; await db`delete from tt_orders where order_id like 'FX%'`; await db`delete from shopee_orders where order_sn like 'FX%'`; await db`delete from shopee_returns where return_sn like 'FX%'`;
   console.log(`\n${pass} passed, ${fail} failed`); await b.close(); await db.end(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

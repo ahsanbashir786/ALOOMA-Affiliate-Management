@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { requirePermission } from "@/lib/auth";
 import { parseInbound } from "@/lib/inventory/parse";
 import { parseBundles } from "@/lib/inventory/bundles";
+import { parseAlternates } from "@/lib/inventory/alternates";
 
 export type UploadResult = { ok: true; file: string; rows: number; orders: number[]; replaced: number; skipped: { row: number; why: string }[]; pieces: number } | { error: string };
 
@@ -53,4 +54,25 @@ export async function uploadBundles(fd: FormData): Promise<BundleResult> {
   });
   revalidatePath("/inventory", "layout");
   return { ok: true, file: f.name, sets: sets.length, rows: p.rows.length, sheets: p.sheets, skipped: p.skipped };
+}
+
+export type AltResult = { ok: true; file: string; count: number; skipped: { sheet: string; row: number; why: string }[] } | { error: string };
+
+/** Upload alternate SKUs: every alternate in the file is saved (or replaced); the others stay, so files can come one by one. */
+export async function uploadAlternates(fd: FormData): Promise<AltResult> {
+  const user = await requirePermission("stock");
+  const f = fd.get("file");
+  if (!(f instanceof File) || f.size === 0) return { error: "Choose the Excel file first." };
+  if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
+  const p = await parseAlternates(Buffer.from(await f.arrayBuffer()));
+  if (p.error) return { error: p.error };
+  if (!p.rows.length) return { error: "No alternate SKUs in the file (the Alternate SKU column is empty)." };
+  await db.transaction(async (tx) => {
+    const j = JSON.stringify(p.rows.map((r) => ({ a: r.alt, p: r.parent, n: r.name })));
+    await tx.execute(sql`delete from inv_alternates where alt_sku in (select x.a from jsonb_to_recordset(${j}::jsonb) as x(a text, p text, n text))`);
+    await tx.execute(sql`insert into inv_alternates (alt_sku, parent_sku, name) select x.a, x.p, x.n from jsonb_to_recordset(${j}::jsonb) as x(a text, p text, n text)`);
+    await tx.execute(sql`insert into inv_alt_uploads (file_name, row_count, uploaded_by) values (${f.name.slice(0, 200)}, ${p.rows.length}, ${user.id}::uuid)`);
+  });
+  revalidatePath("/inventory", "layout");
+  return { ok: true, file: f.name, count: p.rows.length, skipped: p.skipped };
 }

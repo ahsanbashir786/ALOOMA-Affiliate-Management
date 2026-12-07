@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { dayKL, addDaysISO, daysBetweenISO } from "@/lib/time";
 import { LIFETIME_FROM } from "@/lib/range";
 import { cover, stockOf, type Inbound, type Move } from "./fifo";
-import { baseSku, expandSku, type Bundles } from "./sku";
+import { expandSku, resolveSku, type Alternates, type Bundles } from "./sku";
 
 /**
  * Stock Movement: what is on the shelf, from the purchase file (inbound) and every TikTok and Shopee order.
@@ -26,6 +26,7 @@ export type Report = {
     firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null;
     units: { sold: number; cancelledBack: number; failedBack: number; returnedBack: number };
     unknown: { sku: string; units: number }[]; notYetStocked: number;
+    alternates: number;
     bundles: { sets: number; lines: number; lastUpload: { at: string; name: string | null; sets: number } | null };
   };
 };
@@ -44,8 +45,13 @@ export async function loadBundles(): Promise<Bundles> {
   return m;
 }
 
-export async function loadMoves(bundles: Bundles, seen: { bundleLines: number }): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
-  const put = (m: Map<string, number>, raw: unknown, n: number) => { for (const e of expandSku(raw, n, bundles)) { m.set(e.sku, (m.get(e.sku) ?? 0) + e.qty); if (e.bundle) seen.bundleLines++; } };
+export async function loadAlternates(): Promise<Alternates> {
+  const r = await q<{ alt_sku: string; parent_sku: string }>(sql`select alt_sku, parent_sku from inv_alternates`);
+  return new Map(r.map((x) => [x.alt_sku, x.parent_sku]));
+}
+
+export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bundleLines: number }): Promise<{ moves: Move[]; firstTikTok: string | null; firstShopee: string | null; lastOrderDay: string | null }> {
+  const put = (m: Map<string, number>, raw: unknown, n: number) => { for (const e of expandSku(raw, n, bundles, alts)) { m.set(e.sku, (m.get(e.sku) ?? 0) + e.qty); if (e.bundle) seen.bundleLines++; } };
   const moves: Move[] = [];
   let firstTikTok: string | null = null, firstShopee: string | null = null, lastOrderDay: string | null = null;
   const note = (d: string, shopee: boolean) => { if (shopee) { if (!firstShopee || d < firstShopee) firstShopee = d; } else if (!firstTikTok || d < firstTikTok) firstTikTok = d; if (!lastOrderDay || d > lastOrderDay) lastOrderDay = d; };
@@ -105,16 +111,16 @@ export async function loadMoves(bundles: Bundles, seen: { bundleLines: number })
   return { moves, firstTikTok, firstShopee, lastOrderDay };
 }
 
-export async function loadInbound() {
+export async function loadInbound(alts?: Alternates) {
   const r = await q<{ order_no: number; day: string; product: string | null; variation: string | null; sku: string; qty: number; unit: string }>(sql`
     select order_no, to_char(inbound_date, 'YYYY-MM-DD') as day, product, variation, sku, qty, unit_cost::text as unit from inv_inbound order by order_no, id`);
-  return r.map((x) => ({ order: x.order_no, day: x.day, product: x.product ?? "", variation: x.variation ?? "", sku: baseSku(x.sku), qty: Number(x.qty), unit: Number(x.unit) }));
+  return r.map((x) => ({ order: x.order_no, day: x.day, product: x.product ?? "", variation: x.variation ?? "", sku: resolveSku(x.sku, alts), qty: Number(x.qty), unit: Number(x.unit) }));
 }
 
 export async function stockReport(from: string | null, to: string, today: string): Promise<Report> {
-  const bundles = await loadBundles();
+  const [bundles, alts] = await Promise.all([loadBundles(), loadAlternates()]);
   const seen = { bundleLines: 0 };
-  const [inbound, mv] = await Promise.all([loadInbound(), loadMoves(bundles, seen)]);
+  const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen)]);
   const asOf = to > today ? today : to;
   // Lifetime = from the very first order up to the end date.
   const first = [mv.firstTikTok, mv.firstShopee].filter((x): x is string => !!x).sort()[0] ?? inbound.map((i) => i.day).sort()[0] ?? asOf;
@@ -157,6 +163,7 @@ export async function stockReport(from: string | null, to: string, today: string
       firstInbound: inbound.map((i) => i.day).sort()[0] ?? null, lastInbound: inbound.map((i) => i.day).sort().pop() ?? null, inboundRows: inbound.length, inboundOrders: new Set(inbound.map((i) => i.order)).size,
       lastUpload: up ? { at: up.at, name: up.file_name, rows: up.row_count, skipped: up.skipped } : null,
       firstTikTok: mv.firstTikTok, firstShopee: mv.firstShopee, lastOrderDay: mv.lastOrderDay, units,
+      alternates: alts.size,
       bundles: { sets: bundles.size, lines: seen.bundleLines, lastUpload: bu ? { at: bu.at, name: bu.file_name, sets: bu.set_count } : null },
       unknown: [...unk].map(([sku, units]) => ({ sku, units })).sort((a, b) => b.units - a.units), notYetStocked: notYet,
     },
