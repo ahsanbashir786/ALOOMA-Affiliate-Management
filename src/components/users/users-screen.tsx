@@ -161,7 +161,7 @@ function RolesTab({ roles }: { roles: R[] }) {
         {!adding && <Button variant="primary" data-testid="new-role" onClick={() => setAdding(true)}><Plus className="size-4" />New Role</Button>}
       </div>
       {adding && (
-        <form className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface-2/50 p-4" onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await createRole(newName, copy || null); if (r?.error) setErr(r.error); else { setAdding(false); setNewName(""); setCopy(""); } }); }}>
+        <form className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface-2/50 p-4" onSubmit={(e) => { e.preventDefault(); setErr(null); start(async () => { try { const r = await createRole(newName, copy || null); if (r?.error) setErr(r.error); else { setAdding(false); setNewName(""); setCopy(""); } } catch { setErr("The role could not be created. Refresh the page and try again; if it still fails, tell me the role name you used."); } }); }}>
           <label className="text-[13px] font-medium text-ink-2">Role name<Input data-testid="new-role-name" value={newName} onChange={(e) => setNewName(e.target.value)} required minLength={2} className="mt-1.5 w-56" placeholder="e.g. Content Lead" /></label>
           <label className="text-[13px] font-medium text-ink-2">Start from<Select value={copy} onChange={(e) => setCopy(e.target.value)} className="mt-1.5 w-52"><option value="">Nothing ticked</option>{roles.map((r) => <option key={r.id} value={r.id}>Same as {r.name}</option>)}</Select></label>
           <Button type="submit" variant="primary" disabled={pending}>Create Role</Button>

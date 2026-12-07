@@ -13,7 +13,7 @@ export type UploadResult = { ok: true; file: string; rows: number; orders: numbe
 
 /** Upload purchases: one row per SKU per purchase order. An order number that is already saved is replaced by the rows in the file (so the same file can be uploaded again safely). */
 export async function uploadInbound(fd: FormData): Promise<UploadResult> {
-  const user = await requirePermission("stock");
+  const user = await requirePermission("stock_audit");
   const f = fd.get("file");
   if (!(f instanceof File) || f.size === 0) return { error: "Choose the Excel file first." };
   if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
@@ -42,7 +42,7 @@ export type BundleResult = { ok: true; file: string; sets: number; rows: number;
 
 /** Upload bundles: every set in the file is replaced by the file's version of it (others stay), so files can come one by one. */
 export async function uploadBundles(fd: FormData): Promise<BundleResult> {
-  const user = await requirePermission("stock");
+  const user = await requirePermission("stock_audit");
   const f = fd.get("file");
   if (!(f instanceof File) || f.size === 0) return { error: "Choose the Excel file first." };
   if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
@@ -64,7 +64,7 @@ export type AltResult = { ok: true; file: string; count: number; builtIn: number
 
 /** Upload alternate SKUs: every alternate in the file is saved (or replaced); the others stay, so files can come one by one. */
 export async function uploadAlternates(fd: FormData): Promise<AltResult> {
-  const user = await requirePermission("stock");
+  const user = await requirePermission("stock_audit");
   const f = fd.get("file");
   if (!(f instanceof File) || f.size === 0) return { error: "Choose the Excel file first." };
   if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
@@ -85,7 +85,7 @@ export type FormatResult = { ok: true; file: string; count: number; skipped: { s
 
 /** Upload the Inventory Order Format: every SKU in the file is saved (or replaced); the other SKUs stay, so the file can be sent again with only the changes. */
 export async function uploadOrderFormat(fd: FormData): Promise<FormatResult> {
-  const user = await requirePermission("stock");
+  const user = await requirePermission("stock_audit");
   const f = fd.get("file");
   if (!(f instanceof File) || f.size === 0) return { error: "Choose the Excel file first." };
   if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
@@ -110,7 +110,7 @@ export type TransitResult = { ok: true; file: string; orders: number[]; rows: nu
 
 /** Upload Inventory In Transit: the purchase file format, the Inbound Date column empty. An order number already in transit is replaced by the file's lines (its chosen date stays). An order number that is already inbound is not taken. */
 export async function uploadTransit(fd: FormData): Promise<TransitResult> {
-  const user = await requirePermission("stock");
+  const user = await requirePermission("stock_audit");
   const f = fd.get("file");
   if (!(f instanceof File) || f.size === 0) return { error: "Choose the Excel file first." };
   if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
@@ -137,7 +137,7 @@ export async function uploadTransit(fd: FormData): Promise<TransitResult> {
 
 /** The expected inbound date of one in-transit order ("" clears it). */
 export async function setTransitDate(orderNo: number, day: string): Promise<{ ok: true } | { error: string }> {
-  await requirePermission("stock");
+  await requirePermission("stock_audit");
   if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return { error: "Choose a date." };
   await db.execute(sql`update inv_transit_orders set expected_date = ${day || null}::date where order_no = ${orderNo}`);
   revalidatePath("/inventory", "layout");
@@ -146,7 +146,7 @@ export async function setTransitDate(orderNo: number, day: string): Promise<{ ok
 
 /** Take one order (or, with null, every order) out of Inventory In Transit: cancelled, or uploaded by mistake. */
 export async function removeTransit(orderNo: number | null): Promise<{ ok: true }> {
-  await requirePermission("stock");
+  await requirePermission("stock_audit");
   await db.transaction(async (tx) => {
     if (orderNo === null) { await tx.execute(sql`delete from inv_transit`); await tx.execute(sql`delete from inv_transit_orders`); return; }
     await tx.execute(sql`delete from inv_transit where order_no = ${orderNo}`);

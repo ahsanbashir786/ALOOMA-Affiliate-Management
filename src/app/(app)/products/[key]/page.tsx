@@ -109,7 +109,7 @@ function FunnelView({ f, o }: { f: Funnel; o: Funnel }) {
 }
 
 export default async function ProductPage({ params, searchParams }: PageProps<"/products/[key]">) {
-  const { denied } = await gate(["products", "creators"], "Products");
+  const { denied } = await gate("products", "Products");
   if (denied) return denied;
   const { key } = await params;
   const sp = (await searchParams) as SP;

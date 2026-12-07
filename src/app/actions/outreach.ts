@@ -48,7 +48,7 @@ export type FindResult = { ok: true; creators: TikTokCreator[]; hidden: number; 
 
 /** Looks creators up in TikTok's Creator Marketplace, in your categories, and applies your rules. Reads only, so a read-only login may use it. */
 export async function findCreators(keyword: string, gmv: string[]): Promise<FindResult> {
-  await requireView("creators");
+  await requireView("aff_outreach");
   const sc = await outreachScopes();
   if (!sc.connected || !sc.market) return { ok: false, error: "TikTok has not granted the creator search permission yet." };
   const prefs = await preferredCategories();
@@ -58,7 +58,7 @@ export async function findCreators(keyword: string, gmv: string[]): Promise<Find
 }
 
 export async function checkEligibility(): Promise<{ ok?: true; checked: number; left: number; error?: string }> {
-  await requirePermission("creators");
+  await requirePermission("aff_outreach");
   const sc = await outreachScopes();
   if (!sc.connected || !sc.market) return { checked: 0, left: 0, error: "TikTok has not granted the creator search permission yet." };
   // The worker also does this by itself (a few every 10 minutes); this button only does the next fifteen now.

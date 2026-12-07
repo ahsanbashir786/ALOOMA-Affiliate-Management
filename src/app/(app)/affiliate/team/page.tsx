@@ -91,7 +91,7 @@ function StaffLine({ r, awaitingAll }: { r: StaffRow; awaitingAll: boolean }) {
 
 export default async function TeamPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const raw = await searchParams;
-  const { denied } = await gate("creators", "Team");
+  const { denied } = await gate("aff_team", "Team");
   if (denied) return denied;
   if (!(await hasSyncedData())) {
     return (

@@ -173,7 +173,7 @@ function OpportunitiesSection({ o, periodEnd, follow, span, prevSpan }: { o: Opp
 }
 
 export default async function ProductDetailPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<SP> }) {
-  const { user, denied } = await gate(["creators", "products"], "Products");
+  const { user, denied } = await gate("products", "Products");
   if (denied) return denied;
   const { key: rawKey } = await params;
   const key = decodeURIComponent(rawKey);

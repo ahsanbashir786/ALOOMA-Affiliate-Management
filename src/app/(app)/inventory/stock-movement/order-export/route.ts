@@ -12,7 +12,7 @@ const HEAD = ["Product group", "Product", "Size", "Color", "SKU", "Quantity", "P
  * Inventory Order Format; a SKU that is not in it has those cells empty. Total Bags, CBM and Total are formulas, so changing a Quantity updates them.
  */
 export async function GET(req: Request) {
-  await requireView("stock");
+  await requireView("stock_audit");
   const u = new URL(req.url), today = todayKL();
   const rows = filterOrder((await orderPlan(today)).all, u.searchParams.get("iq") ?? "", await loadAlternates());
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Inventory Order");

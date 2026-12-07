@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /** The table as it is on the screen (same dates, search and Stock Order filter), as an Excel file. */
 export async function GET(req: Request) {
-  await requireView("stock");
+  await requireView("stock_audit");
   const u = new URL(req.url), today = todayKL();
   const to = u.searchParams.get("to") || today, from = u.searchParams.get("from") || addDaysISO(to, -29);
   const r = await stockReport(from, to, today);

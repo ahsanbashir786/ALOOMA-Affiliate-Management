@@ -54,7 +54,7 @@ function ByCh({ c, v, fmt }: { c: PCreator; v: { V: number; L: number }; fmt: (n
 }
 
 export default async function PortalProductPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<SP> }) {
-  const { user, denied } = await gate("creators", "Affiliate Portal");
+  const { user, denied } = await gate("aff_portal", "Affiliate Portal");
   if (denied) return denied;
   const { key } = await params;
   if (!isProductKey(key)) notFound();

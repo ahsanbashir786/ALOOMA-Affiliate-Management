@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
 import { db } from "@/db";
 import { rolePermissions, roles, sessions, users } from "@/db/schema";
-import { PERMISSIONS, SCREEN_PERMISSION, type PermissionKey } from "@/lib/permissions";
+import { AFFILIATE_SCREENS, PERMISSIONS, SCREEN_PERMISSION, type PermissionKey } from "@/lib/permissions";
 
 export const SESSION_COOKIE = "ams_session";
 /** A session lasts one hour after the person's last activity; after that they sign in again. */
@@ -65,7 +65,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   if (!row) return null;
   // Working keeps you signed in: push the end forward (at most once every 5 minutes).
   if (row.expiresAt.getTime() - Date.now() < (SESSION_MINUTES - 5) * 60_000) await db.update(sessions).set({ expiresAt: sessionEnd() }).where(eq(sessions.tokenHash, hashToken(token)));
-  const perms = row.isAdmin ? PERMISSIONS.map((p) => p.key) : (await db.select({ p: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleId, row.roleId))).map((x) => x.p as PermissionKey);
+  const given = row.isAdmin ? PERMISSIONS.map((p) => p.key) : (await db.select({ p: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleId, row.roleId))).map((x) => x.p as PermissionKey);
+  // Any Affiliate Management screen also gives "creators", the permission for the work done on those screens.
+  const perms = row.isAdmin || given.some((p) => AFFILIATE_SCREENS.includes(p)) ? [...new Set([...given, "creators" as PermissionKey])] : given;
   const { roleId: _roleId, expiresAt: _exp, userExpires: _ue, ...rest } = row;
   void _roleId; void _exp; void _ue;
   return { ...rest, permissions: row.readOnly ? perms.filter((p) => p !== "users" && p !== "settings") : perms };
@@ -113,4 +115,4 @@ export function firstAllowedScreen(user: Pick<SessionUser, "isAdmin" | "permissi
 }
 
 /** WhatsApp numbers are personal data: only roles with the permission, and people ticked individually, may edit or upload them. */
-export const mayEditContacts = (user: Pick<SessionUser, "isAdmin" | "permissions" | "readOnly">) => can(user, "creators") && !user.readOnly;
+export const mayEditContacts = (user: Pick<SessionUser, "isAdmin" | "permissions" | "readOnly">) => can(user, "aff_creators") && !user.readOnly;

@@ -144,10 +144,10 @@ function CreatorBlock({ r, staff, canAct, dataEnd }: { r: DirRow; staff: { id: s
 }
 
 export default async function CreatorsPage({ searchParams }: PageProps<"/creators">) {
-  const { user, denied } = await gate("creators", "Creators");
+  const { user, denied } = await gate("aff_creators", "Creators");
   if (denied) return denied;
   const canAct = mayEditContacts(user);
-  const canExport = can(user, "creators");
+  const canExport = can(user, "aff_creators");
   const sp = (await searchParams) as SP;
   const raw = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, one(v)]));
   const opts = parseCreatorParams(raw);

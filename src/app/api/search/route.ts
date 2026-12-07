@@ -31,10 +31,10 @@ export async function GET(req: Request) {
     .filter((i) => navAllowed(user, i)) // a screen the person cannot open is not offered at all
     .filter((i) => !q || i.label.toLowerCase().includes(q) || (HELP[i.href] ?? "").toLowerCase().includes(q))
     .map((i) => ({ label: i.label, href: i.href, help: HELP[i.href] ?? "", locked: !navAllowed(user, i) }));
-  const products = q && (can(user, "products") || can(user, "creators"))
+  const products = q && (can(user, "products"))
     ? PRODUCTS.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 5).map((p) => ({ key: p.key, name: p.name }))
     : [];
-  const creators = can(user, "creators") && q.length >= 2 && /^[a-z0-9._]+$/.test(q)
+  const creators = can(user, "aff_creators") && q.length >= 2 && /^[a-z0-9._]+$/.test(q)
     ? await rows<{ username: string }>(sql`select username from creators where username ilike ${"%" + q + "%"} order by (username ilike ${q + "%"}) desc, length(username), username limit 8`)
     : [];
   return NextResponse.json({ pages, products, creators: creators.map((c) => c.username) }, { headers: { "cache-control": "no-store" } });

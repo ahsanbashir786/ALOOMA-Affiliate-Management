@@ -30,7 +30,7 @@ function Change({ now, before }: { now: number; before: number }) {
 
 
 export default async function CommandPage({ searchParams }: { searchParams: Promise<SP> }) {
-  const { denied } = await gate("creators", "Dashboard");
+  const { denied } = await gate("aff_dashboard", "Dashboard");
   if (denied) return denied;
   if (!(await hasSyncedData())) {
     return (

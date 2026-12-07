@@ -94,7 +94,7 @@ function BoardCard({ s }: { s: SampleCard }) {
 const PIPE_ICON = { suggested: Sparkles, requested: Send, approved: CheckCircle2, shipped: Truck, delivered: PackageOpen, posted: Clapperboard } as const;
 
 export default async function OutreachPage({ searchParams }: { searchParams: Promise<SP> }) {
-  const { user, denied } = await gate("creators", "Creator Outreach");
+  const { user, denied } = await gate("aff_outreach", "Creator Outreach");
   if (denied) return denied;
   if (!(await hasSyncedData())) {
     return (

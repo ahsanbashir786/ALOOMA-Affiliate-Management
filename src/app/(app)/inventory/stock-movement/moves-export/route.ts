@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /** The Stock Movement table as it is on the screen (same dates and search), as an Excel file. */
 export async function GET(req: Request) {
-  await requireView("stock");
+  await requireView("stock_audit");
   const u = new URL(req.url), today = todayKL();
   const to = u.searchParams.get("to") || today, from = u.searchParams.get("from") || addDaysISO(to, -29);
   const rows = filterMoves(await movementRows(from, to, today), u.searchParams.get("mq") ?? "", await loadAlternates());

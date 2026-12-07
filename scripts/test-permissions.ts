@@ -15,7 +15,7 @@ const q = async (s: ReturnType<typeof sql>) => (await db.execute(s)) as unknown 
   const roles = await q(sql`select r.key, r.is_admin, array_agg(p.permission order by p.permission) filter (where p.permission is not null) as perms from roles r left join role_permissions p on p.role_id = r.id group by r.key, r.is_admin`);
   const by = new Map(roles.map((r) => [r.key as string, r]));
   const all = PERMISSIONS.map((p) => p.key).sort();
-  check("permissions: the nine screens plus Approve Samples", JSON.stringify(all) === JSON.stringify(["ads", "approve_samples", "creators", "execution", "products", "profit", "settings", "stock", "sync", "users"]));
+  check("permissions: one switch for each menu screen", JSON.stringify(all) === JSON.stringify(["ads", "aff_actions", "aff_content", "aff_creators", "aff_dashboard", "aff_outreach", "aff_portal", "aff_team", "approve_samples", "execution", "products", "profit", "settings", "stock", "stock_audit", "sync", "users"]));
   check("roles: Admin exists and is the locked owner role", by.get("admin")?.is_admin === true);
   check("roles: Admin holds every screen (Approve Samples is always allowed for Admin in code, so it is not stored)", JSON.stringify(by.get("admin")!.perms) === JSON.stringify(all.filter((k: string) => k !== "approve_samples")));
   const [old] = await q(sql`select count(*)::int as n from role_permissions where permission like '%.%'`);

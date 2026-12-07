@@ -9,7 +9,7 @@ import { Card, PageHeader } from "@/components/ui/primitives";
 export const metadata: Metadata = { title: "Affiliate Portal" };
 
 export default async function PortalProductsPage() {
-  const { denied } = await gate("creators", "Affiliate Portal");
+  const { denied } = await gate("aff_portal", "Affiliate Portal");
   if (denied) return denied;
   return (
     <div className="space-y-5">

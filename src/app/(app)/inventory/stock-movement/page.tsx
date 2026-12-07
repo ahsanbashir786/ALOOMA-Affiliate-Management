@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 const dec = (n: number) => n.toLocaleString("en-MY", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 
 export default async function StockMovementPage({ searchParams }: PageProps<"/inventory/stock-movement">) {
-  const { user, denied } = await gate("stock", "Stock Audit");
+  const { user, denied } = await gate("stock_audit", "Stock Audit");
   if (denied) return denied;
   const sp = (await searchParams) as SP;
   const today = todayKL();

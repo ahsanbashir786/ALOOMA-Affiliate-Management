@@ -194,7 +194,7 @@ function FollowUpsCard({ list, owner, hi, staff, history }: { list: FollowUp[]; 
 }
 
 export default async function ActionsPage({ searchParams }: { searchParams: Promise<SP> }) {
-  const { user, denied } = await gate(["creators", "execution"], "Actions");
+  const { user, denied } = await gate(["aff_actions", "execution"], "Actions");
   if (denied) return denied;
   if (!(await hasSyncedData())) {
     return (
@@ -205,7 +205,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
     );
   }
   const sp0 = await searchParams;
-  const sp: SP = can(user, "creators") ? sp0 : { ...sp0, tab: "plan" };
+  const sp: SP = can(user, "aff_actions") ? sp0 : { ...sp0, tab: "plan" };
   const data = await loadQueue();
   if (!data) return null;
   const { queue, guard } = data;
@@ -226,7 +226,7 @@ export default async function ActionsPage({ searchParams }: { searchParams: Prom
     const period = `Last 28 days to ${fmtDayLabel(work.ref)}`;
     const e = work.eff;
     const staff = can(user, "users") ? await staffList() : [];
-    const canManage = can(user, "creators") && !user.readOnly;
+    const canManage = can(user, "aff_actions") && !user.readOnly;
     const qs = (extra: Record<string, string | number | undefined>) => href("/affiliate/actions", { kind: kind || undefined, ...extra });
     return (
       <div className="space-y-6">

@@ -142,7 +142,7 @@ async function DatedView({ raw, prod, cf }: { raw: Record<string, string | undef
 }
 
 export default async function ContentPage({ searchParams }: { searchParams: Promise<SP> }) {
-  const { denied } = await gate("creators", "Content");
+  const { denied } = await gate("aff_content", "Content");
   if (denied) return denied;
   if (!(await hasSyncedData())) {
     return (
