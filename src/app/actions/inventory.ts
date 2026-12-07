@@ -56,7 +56,7 @@ export async function uploadBundles(fd: FormData): Promise<BundleResult> {
   return { ok: true, file: f.name, sets: sets.length, rows: p.rows.length, sheets: p.sheets, skipped: p.skipped };
 }
 
-export type AltResult = { ok: true; file: string; count: number; skipped: { sheet: string; row: number; why: string }[] } | { error: string };
+export type AltResult = { ok: true; file: string; count: number; builtIn: number; skipped: { sheet: string; row: number; why: string }[] } | { error: string };
 
 /** Upload alternate SKUs: every alternate in the file is saved (or replaced); the others stay, so files can come one by one. */
 export async function uploadAlternates(fd: FormData): Promise<AltResult> {
@@ -66,7 +66,7 @@ export async function uploadAlternates(fd: FormData): Promise<AltResult> {
   if (f.size > 8 * 1024 * 1024) return { error: "The file is too large (8 MB at most)." };
   const p = await parseAlternates(Buffer.from(await f.arrayBuffer()));
   if (p.error) return { error: p.error };
-  if (!p.rows.length) return { error: "No alternate SKUs in the file (the Alternate SKU column is empty)." };
+  if (!p.rows.length) return { error: p.builtIn ? `Nothing to save: the ${p.builtIn} Alternate SKUs in this file start with FBS- or SH-, which are already read as the Parent SKU.` : "No alternate SKUs in the file (the Alternate SKU columns are empty)." };
   await db.transaction(async (tx) => {
     const j = JSON.stringify(p.rows.map((r) => ({ a: r.alt, p: r.parent, n: r.name })));
     await tx.execute(sql`delete from inv_alternates where alt_sku in (select x.a from jsonb_to_recordset(${j}::jsonb) as x(a text, p text, n text))`);
@@ -74,5 +74,5 @@ export async function uploadAlternates(fd: FormData): Promise<AltResult> {
     await tx.execute(sql`insert into inv_alt_uploads (file_name, row_count, uploaded_by) values (${f.name.slice(0, 200)}, ${p.rows.length}, ${user.id}::uuid)`);
   });
   revalidatePath("/inventory", "layout");
-  return { ok: true, file: f.name, count: p.rows.length, skipped: p.skipped };
+  return { ok: true, file: f.name, count: p.rows.length, builtIn: p.builtIn, skipped: p.skipped };
 }

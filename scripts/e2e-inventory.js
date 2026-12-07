@@ -127,6 +127,32 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   await db`update shopee_orders set items = ${JSON.stringify([{ sku: "FBS-fx-alt-x", qty: 1 }, { sku: "SH-FX-ALT-SET", qty: 2 }])}::jsonb where order_sn = 'FX-S4'`;
   const a2 = (await rowAt(add(D, 10))).stock;
   ok(b2 - a2 === 5, `alternate of a product (x1) and alternate of a bundle (2 sets = 4 pcs), both with FBS-/SH- in front, take 5 pcs: ${b2} → ${a2}`);
+  // 3d. Many alternates per parent (extra columns), and the real alternate file
+  const wm = new ExcelJS.Workbook(); const sm = wm.addWorksheet("Alt");
+  sm.addRow(["Product Name", "Variation Name", "Parent SKU", "Alternate SKU", "Alternate SKU", "Alternate SKU"]); sm.addRow(["x", "y", X, "FX-ALT-Y1", "", "FX-ALT-Y2"]);
+  const mf = "/tmp/claude-0/fx-alt2.xlsx"; await wm.xlsx.writeFile(mf);
+  await p.goto(URL0, { waitUntil: "networkidle" });
+  await p.setInputFiles("[data-testid=inv-a-file]", mf); await p.getByTestId("inv-a-go").click(); await p.getByTestId("inv-a-result").waitFor({ timeout: 30000 });
+  ok(/Saved 2 alternate SKUs/.test(await p.getByTestId("inv-a-result").innerText()), "one parent with several Alternate SKU columns: both saved (empty cell ignored)");
+  const b3 = (await rowAt(add(D, 10))).stock;
+  await sp("FX-S5", "COMPLETED", add(D, 8), add(D, 8), 0).catch(() => {});
+  await db`update shopee_orders set items = ${JSON.stringify([{ sku: "FX-ALT-Y1", qty: 1 }, { sku: "FX-ALT-Y2", qty: 1 }])}::jsonb where order_sn = 'FX-S5'`;
+  ok(b3 - (await rowAt(add(D, 10))).stock === 2, "both alternates of the same parent deduct from the parent");
+  if (process.env.ALTFILE) {
+    const wr = new ExcelJS.Workbook(); await wr.xlsx.readFile(process.env.ALTFILE); const pairs = new Set();
+    wr.worksheets[0].eachRow((r, i) => { if (i > 1) { const v = r.values.slice(1).map((c) => String(c ?? "").trim().toUpperCase()); const par = v[2]; for (const a of v.slice(3)) { const t = a.replace(/^(FBS-|SH-)+/, ""); if (a && t !== par) pairs.add(t); } } });
+    await p.goto(URL0, { waitUntil: "networkidle" });
+    await p.setInputFiles("[data-testid=inv-a-file]", process.env.ALTFILE); await p.getByTestId("inv-a-go").click(); await p.getByTestId("inv-a-result").waitFor({ timeout: 30000 });
+    const [al] = await db`select count(*)::int n from inv_alternates where alt_sku not like 'FX-%'`;
+    ok(al.n === pairs.size, `real alternate file: ${pairs.size} alternate SKUs read from its columns, ${al.n} saved (${(await p.getByTestId("inv-a-result").innerText()).replace(/\n/g, " ")})`);
+    const [thr] = await db`select parent_sku from inv_alternates where alt_sku = 'NWP-Q-WH-ST'`; const [typo] = await db`select parent_sku from inv_alternates where alt_sku = 'LUMB-PLW-STORM-GRAY'`;
+    ok(thr?.parent_sku === "NMP-Q-WH-ST" && typo?.parent_sku === "LUMB-PLW-STORM-GREY", "NWP-Q-WH-ST → NMP-Q-WH-ST and the GRAY spelling → GREY are saved");
+    ok(/already covered/.test(await p.getByTestId("inv-a-result").innerText()), "FBS-/SH- alternates in the file are reported as already covered, not as errors");
+  }
+  await p.goto(`${URL0}?size=all`, { waitUntil: "networkidle" });
+  const main = await p.locator("main").innerText();
+  ok(/Non-Waterproof/.test(main) && !/Non-waterproof/.test(main), "Non-Waterproof is written with a capital W");
+  ok((await p.getByTestId("inv-choose").count()) === 1 && (await p.locator("main svg.lucide-info").count()) === 0, "no info signs next to the upload buttons");
   // 4. Tiles equal the table
   await p.goto(`${URL0}?size=all&to=${add(D, 10)}&from=${add(D, -19)}`, { waitUntil: "networkidle" });
   const sums = await p.$$eval("[data-testid=sm-row]", (rs) => ({ s: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=sellable]").innerText.replace(/[^0-9\-]/g, "")), 0), v: rs.reduce((a, x) => a + Number(x.querySelector("[data-k=value]").innerText.replace(/[^0-9.\-]/g, "")), 0) }));
@@ -148,8 +174,11 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const got = (await p.$$eval("[data-testid=sm-row]", (r) => r.map((x) => x.getAttribute("data-sku")))).slice(0, 8);
   ok(JSON.stringify(got) === JSON.stringify(want), "products follow the order of the purchase file: " + got.slice(0, 3).join(", ") + " …");
   ok((await p.locator("h2, h3").filter({ hasText: "Stock Details" }).count()) > 0 && !/Stock By SKU/.test(await p.locator("main").innerText()), "card is called Stock Details");
-  ok((await p.locator("#sm-skus option").count()) === (await p.locator("[data-testid=sm-row]").count()), "SKU list to choose from has every SKU");
-  await p.getByTestId("sm-search").fill(want[2]); await p.waitForURL(new RegExp("q=" + want[2].replace(/-/g, "-")));
+  await p.getByTestId("sm-search").click();
+  ok((await p.locator("[data-testid=sm-opt]").count()) === (await p.locator("[data-testid=sm-row]").count()), "SKU dropdown lists every SKU");
+  await p.getByTestId("sm-search").fill(want[2].toLowerCase());
+  ok((await p.locator("[data-testid=sm-opt]").count()) >= 1 && (await p.locator("[data-testid=sm-opt]").first().innerText()).includes(want[2]), "typing narrows the dropdown");
+  await p.locator("[data-testid=sm-opt]", { hasText: want[2] }).first().click(); await p.waitForURL(new RegExp("q=" + want[2]));
   ok((await p.locator("[data-testid=sm-row]").count()) === 1, "choosing a SKU shows just that SKU");
   const [dl] = await Promise.all([p.waitForEvent("download"), p.getByTestId("sm-export").click()]);
   const fp = "/tmp/claude-0/export.xlsx"; await dl.saveAs(fp);

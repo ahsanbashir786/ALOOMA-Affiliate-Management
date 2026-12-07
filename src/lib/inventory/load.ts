@@ -127,8 +127,9 @@ export async function stockReport(from: string | null, to: string, today: string
   const start = from && from <= LIFETIME_FROM ? first : from;
   const win = start && daysBetweenISO(start, asOf) + 1 >= 7 ? { from: start, to: asOf } : { from: addDaysISO(asOf, -29), to: asOf };
   const windowDays = daysBetweenISO(win.from, win.to) + 1;
+  const tidy = (t: string) => t.replace(/\bwaterproof\b/gi, "Waterproof"); // Non-Waterproof, not Non-waterproof
   const names = new Map<string, { product: string; variation: string }>();
-  for (const i of inbound) if (!names.has(i.sku) || i.product) names.set(i.sku, { product: i.product, variation: i.variation });
+  for (const i of inbound) if (!names.has(i.sku) || i.product) names.set(i.sku, { product: tidy(i.product), variation: tidy(i.variation) });
   const inb: Inbound[] = inbound.map((i) => ({ sku: i.sku, day: i.day, qty: i.qty, unit: i.unit, order: i.order }));
   const bySku = new Map<string, Move[]>();
   for (const m of mv.moves) (bySku.get(m.sku) ?? bySku.set(m.sku, []).get(m.sku)!).push(m);
