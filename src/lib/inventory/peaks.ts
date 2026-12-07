@@ -13,6 +13,8 @@ export const EVENT_LABEL: Record<EventKey, string> = {
   christmas: "Christmas (7 days before to 1 day after)", deepavali: "Deepavali (7 days before to 1 day after)",
 };
 
+export const EVENT_SHORT: Record<EventKey, string> = { payday: "Payday (24-26)", midmonth: "Mid Month (14-16)", double: "Double Digit Days (1.1-12.12, ±3 days)", cny: "Chinese New Year", ramadan: "Ramadan", raya: "Hari Raya", christmas: "Christmas", deepavali: "Deepavali" };
+
 /** Used only until the shop's own history has seen the event at least once. */
 export const DEFAULT_UPLIFT: Record<EventKey, number> = { payday: 1.1, midmonth: 1.05, double: 1.4, cny: 1.3, ramadan: 1.15, raya: 1.2, christmas: 1.1, deepavali: 1.1 };
 
