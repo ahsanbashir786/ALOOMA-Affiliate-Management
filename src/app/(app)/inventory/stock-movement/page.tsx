@@ -54,7 +54,6 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                 <a href={href("/inventory/stock-movement", { ...keep, need: need ? undefined : "yes", page: undefined })} data-testid="sm-need" className={`inline-flex h-9 items-center rounded-lg border px-3 text-[13px] font-medium ${need ? "border-brand bg-brand-soft text-brand" : "border-line-strong text-ink-2 hover:bg-surface-2"}`}>Stock Order: Yes</a>
                 <a href={href("/inventory/stock-movement/export", { from: keep.from, to: keep.to, q: qs || undefined, need: need ? "yes" : undefined })} data-testid="sm-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
-            {list.length === 1 && (() => { const x = list[0]; return <p className="px-4 pb-3 text-[13px] text-ink-3" data-testid="sm-rec">How {x.sku} adds up: bought {fmtInt(x.rec.bought)} − sold {fmtInt(x.rec.sold)} + cancelled before shipping {fmtInt(x.rec.restock)} + Failed Delivery {fmtInt(x.fd)} + Returned {fmtInt(x.cr)} = {fmtInt(x.sellable)} (Lost {fmtInt(x.lost)} is not added back).</p>; })()}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1100px] border-collapse" data-testid="sm-table">
                 <thead><tr>
