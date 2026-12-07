@@ -69,6 +69,28 @@ export async function refreshParcels(budgetMs = 45_000): Promise<RefreshResult> 
         }
       }));
       out.left += Math.max(0, cand.length - i);
+      // Orders still open or completed can also have a parcel the courier lost (Shopee keeps them COMPLETED). Checked after everything else, only when time is left; only "lost" is kept.
+      const open = (await q<{ order_sn: string }>(sql`
+        select o.order_sn from shopee_orders o left join inv_parcels p on p.platform = 'shopee' and p.order_id = o.order_sn and p.ref = ''
+        where upper(o.status) in ('SHIPPED', 'TO_CONFIRM_RECEIVE', 'COMPLETED') and p.order_id is null and o.created_at < now() - interval '5 days'
+        order by o.created_at desc limit 400`)).map((x) => x.order_sn);
+      let j = 0;
+      await Promise.all([0, 1].map(async () => {
+        while (room() && j < open.length) {
+          const sn = open[j++];
+          try {
+            const r = await shopeeCall<{ logistics_status?: string; tracking_info?: { description?: string; update_time?: number; logistics_status?: string }[] }>("/api/v2/logistics/get_tracking_info", { query: { order_sn: sn } });
+            const v = classifyShopee(r.logistics_status, (r.tracking_info ?? []).map((t) => ({ description: t.description, status: t.logistics_status, sec: t.update_time })));
+            await save("shopee", sn, "", "failed", v.outcome === "lost" ? v : { outcome: "none", backAt: null, last: v.last });
+            out.shopee++;
+          } catch (e) {
+            if (e instanceof ShopeeApiError && /not exist/i.test(e.message)) await save("shopee", sn, "", "failed", { outcome: "none", backAt: null, last: "no parcel" });
+            else out.note = (e instanceof Error ? e.message : String(e)).slice(0, 160);
+          }
+          await pause(250);
+        }
+      }));
+      out.left += Math.max(0, open.length - j);
       // Customer returns: the return parcel's own status.
       const rc = (await q<{ return_sn: string; order_sn: string }>(sql`
         select r.return_sn, r.order_sn from shopee_returns r left join inv_parcels p on p.platform = 'shopee' and p.order_id = r.order_sn and p.ref = r.return_sn

@@ -104,6 +104,7 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     const cancelled = st === "CANCELLED" || st === "IN_CANCEL";
     for (const [sku, qty] of count) {
       moves.push({ sku, day: cDay, qty, kind: "sale", ref });
+      if (!cancelled && parcels.get(`shopee|${o.order_sn}|`)?.outcome === "lost") moves.push({ sku, day: uDay < cDay ? cDay : uDay, qty, kind: "lost", ref }); // lost by the courier, order still shows Completed
       if (cancelled) {
         const back = uDay < cDay ? cDay : uDay, p = parcels.get(`shopee|${o.order_sn}|`);
         if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
@@ -192,7 +193,7 @@ export async function stockReport(from: string | null, to: string, today: string
   ]);
   const pr = await q<{ platform: string; kind: string; outcome: string; n: number }>(sql`select platform, kind, outcome, count(*)::int as n from inv_parcels group by 1, 2, 3 order by 1, 2, 3`);
   const lastP = (await q<{ t: string | null }>(sql`select max(checked_at)::text as t from inv_parcels`))[0]?.t ?? null;
-  const OUT: Record<string, string> = { returned: "returned to us", not_picked: "never picked up (back to stock)", lost: "lost", in_progress: "still moving or unclear (not back yet)", none: "cancelled or rejected" };
+  const OUT: Record<string, string> = { returned: "returned to us", not_picked: "never picked up (back to stock)", lost: "lost", in_progress: "still moving or unclear (not back yet)", none: "checked, nothing to put back" };
   const bu = (await q<{ at: string; file_name: string | null; set_count: number }>(sql`select uploaded_at::text as at, file_name, set_count from inv_bundle_uploads order by id desc limit 1`))[0];
   return {
     asOf, window: win, windowDays, rows, totals: t,

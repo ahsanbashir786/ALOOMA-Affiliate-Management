@@ -161,8 +161,10 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   await db`insert into inv_parcels (platform, order_id, ref, kind, outcome, last_step) values ('tiktok','FX-N','','failed','not_picked','Your package delivery was canceled.'), ('tiktok','FX-L','','failed','lost','Your package was lost.')`;
   const pa = (await rowAt(add(D, 10))).stock;
   ok(pb - pa === 6, `cancelled with a parcel: not yet checked (2) and lost (4) stay out of stock, never picked up (3) goes back: ${pb} → ${pa}`);
+  await sp("FX-SL", "COMPLETED", add(D, 8), add(D, 9), 2);
+  await db`insert into inv_parcels (platform, order_id, ref, kind, outcome, last_step) values ('shopee','FX-SL','','failed','lost','Parcel is reported to be lost')`;
   await p.goto(`${URL0}?size=all&to=${add(D, 10)}`, { waitUntil: "networkidle" });
-  ok(/Lost/.test(await p.locator("thead").innerText()) && Number(await p.locator("[data-testid=sm-row]", { hasText: "BOLS-PLW-WH" }).first().locator("[data-k=lost]").innerText()) === 4, "Lost column shows the 4 pcs lost on the way back");
+  ok(/Lost/.test(await p.locator("thead").innerText()) && Number(await p.locator("[data-testid=sm-row]", { hasText: "BOLS-PLW-WH" }).first().locator("[data-k=lost]").innerText()) === 6, "Lost column shows 4 (TikTok) + 2 (Shopee, order still Completed) pcs lost");
   ok(/pcs of cancelled orders are waiting/.test(await p.getByTestId("sm-parcels").textContent()) && /returned to us/.test(await p.getByTestId("sm-parcels").textContent()), "Data Check says how many pcs wait for the platform and how many came back");
   ok((await p.getByTestId("sm-parcels-update").count()) === 1, "Update Return Status Now button is there");
   // 4. Tiles equal the table
