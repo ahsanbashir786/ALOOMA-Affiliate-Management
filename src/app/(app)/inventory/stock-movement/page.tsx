@@ -11,8 +11,9 @@ import { TransitTable } from "@/components/inventory/transit-table";
 import { SkuSearch } from "@/components/inventory/sku-search";
 import { filterMoves, filterOrder, filterRows, loadAlternates, movementRows, orderPlan, orderTotals, stockReport } from "@/lib/inventory/load";
 import { EVENTS, EVENT_SHORT } from "@/lib/inventory/peaks";
+import { LIFETIME_FROM } from "@/lib/range";
 import { pageOf, sizeFrom } from "@/lib/paging";
-import { addDaysISO, fmtDayLabel, todayKL } from "@/lib/time";
+import { fmtDayLabel, todayKL } from "@/lib/time";
 import { fmtInt, fmtRM } from "@/lib/utils";
 import { href, one, type SP } from "@/lib/url";
 
@@ -27,7 +28,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
   const sp = (await searchParams) as SP;
   const today = todayKL();
   const to = one(sp.to) || today;
-  const from = one(sp.from) || addDaysISO(to, -29);
+  const from = one(sp.from) || LIFETIME_FROM; // opens on Lifetime
   const r = await stockReport(from, to, today);
   const qs = (one(sp.q) ?? "").trim(), need = one(sp.need) === "yes";
   const alts = await loadAlternates();
@@ -49,7 +50,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Stock Audit" actions={<div className="flex flex-wrap items-start justify-end gap-2 xl:flex-nowrap"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} emptyKey="30d" emptyLabel="Last 30 days" presets={["lifetime", "today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
+      <PageHeader title="Stock Audit" actions={<div className="flex flex-wrap items-start justify-end gap-2 xl:flex-nowrap"><DatesPicker from={one(sp.from) ?? ""} to={one(sp.to) ?? ""} today={today} compare={false} presets={["lifetime", "today", "yesterday", "7d", "14d", "30d", "90d", "this_month", "last_month"]} /><UploadInbound readOnly={user.readOnly} /></div>} />
       {c.inboundRows === 0 ? (
         <Card><EmptyState title="No Purchases Yet" description="Upload the purchase Excel (Upload Purchases, top right) to see stock." /></Card>
       ) : (

@@ -1,3 +1,4 @@
+import { LIFETIME_FROM } from "@/lib/range";
 import ExcelJS from "exceljs";
 import { requireView } from "@/lib/auth";
 import { filterMoves, loadAlternates, movementRows } from "@/lib/inventory/load";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   await requireView("stock_audit");
   const u = new URL(req.url), today = todayKL();
-  const to = u.searchParams.get("to") || today, from = u.searchParams.get("from") || addDaysISO(to, -29);
+  const to = u.searchParams.get("to") || today, from = u.searchParams.get("from") || LIFETIME_FROM;
   const rows = filterMoves(await movementRows(from, to, today), u.searchParams.get("mq") ?? "", await loadAlternates());
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Stock Movement");
   ws.addRow(["Date", "Type", "Platform", "Order No", "Product", "Variation", "SKU", "Qty", "Stock", "Inbound Date", "Closing Stock", "Order Status"]).font = { bold: true };
