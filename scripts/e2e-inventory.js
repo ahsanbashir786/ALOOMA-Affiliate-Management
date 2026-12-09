@@ -221,6 +221,17 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   ok(/Purchase Order \d+/.test(await saleRow.locator("[data-k=from]").innerText()) && /^\-?[\d,]+$/.test((await saleRow.locator("[data-k=closing]").innerText()).trim()), "Stock Movement: a sale shows the inbound date and purchase order it was taken from, and the closing stock");
   const [dm] = await Promise.all([p.waitForEvent("download"), p.getByTestId("mv-export").click()]);
   await dm.saveAs(fp); const wmv = new (require("exceljs").Workbook)(); await wmv.xlsx.readFile(fp);
+  {
+    // Closing Stock must add up line by line (newest first) in the full, unfiltered list: each line's closing minus the older line's closing is what the line did
+    await p.goto(`${URL0}?from=2000-01-01&to=${add(D, 10)}`, { waitUntil: "networkidle" });
+    const [dall] = await Promise.all([p.waitForEvent("download"), p.getByTestId("mv-export").click()]);
+    await dall.saveAs(fp); const wall = new (require("exceljs").Workbook)(); await wall.xlsx.readFile(fp);
+    const by = new Map(), rowsAll = []; wall.worksheets[0].eachRow((r, i) => { if (i > 1) rowsAll.push(r.values); });
+    for (const r of rowsAll) (by.get(r[7]) ?? by.set(r[7], []).get(r[7])).push(r);
+    let bad = 0, steps = 0;
+    for (const l of by.values()) for (let k = 0; k + 1 < l.length; k++) { const a = l[k], b = l[k + 1]; const eff = a[2] === "Sale" ? -a[8] : (["Purchase", "Cancelled", "Failed Delivery", "Returned"].includes(a[2]) ? a[8] : 0); steps++; if (Number(a[11]) - Number(b[11]) !== eff) bad++; }
+    ok(steps > 0 && bad === 0, `Stock Movement export: Closing Stock adds up line by line (${steps} steps, ${bad} off)`);
+  }
   ok(wmv.worksheets[0].rowCount === 1 + mvt.length && wmv.worksheets[0].getRow(1).getCell(2).value === "Type", "Stock Movement export has the same rows as the screen");
   // 4b2. Pre-orders: a TikTok pre-order sold with no stock; Inbound Date stays blank until an In Transit order covers it
   {

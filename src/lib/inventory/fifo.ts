@@ -86,7 +86,7 @@ export type Source = { day: string | null; order: number | null; qty: number; /*
 export type TransitIn = { order: number; day: string; qty: number; unit: number; guess?: boolean };
 /** What a sale cost: real (from a purchase), provisional (from an In Transit order), and pieces still without any cost (pending). Never RM 0 for pending pieces. */
 export type SaleCost = { real: number; provisional: number; pending: number };
-export type Trace = { inbound: Map<Inbound, { closing: number }>; moves: Map<Move, { closing: number; from?: Source[]; cost?: SaleCost }> };
+export type Trace = { inbound: Map<Inbound, { closing: number; /** Position in the order the stock was counted. */ idx: number }>; moves: Map<Move, { closing: number; idx: number; from?: Source[]; cost?: SaleCost }> };
 
 /** The same day-by-day run as stockOf, but it remembers for every purchase and movement the closing stock (sellable, after it) and, for sales, the purchases the pieces came from. */
 export function traceSku(sku: string, inbound: Inbound[], moves: Move[], asOf: string, transit: TransitIn[] = []): Trace {
@@ -106,7 +106,7 @@ export function traceSku(sku: string, inbound: Inbound[], moves: Move[], asOf: s
   const takeFrom = (src: Source[], n: number) => { const got: Source[] = []; while (n > 0 && src.length) { const s = src[0], t = Math.min(s.qty, n); got.push({ ...s, qty: t }); n -= t; if (t === s.qty) src.shift(); else s.qty -= t; } return got; };
   const copyFirst = (src: Source[], n: number) => { const got: Source[] = []; for (const s of src) { if (n <= 0) break; const t = Math.min(s.qty, n); got.push({ ...s, qty: t }); n -= t; } return got; };
   const merge = (a: Source[]) => { const m = new Map<string, Source>(); for (const s of a) { const k = `${s.day}|${s.order}|${s.expected ? 1 : 0}`; const p = m.get(k); if (p) p.qty += s.qty; else m.set(k, { ...s }); } return [...m.values()]; };
-  for (const e of evs) {
+  for (const [idx, e] of evs.entries()) {
     if (e.in) {
       const i = e.in; let q = i.qty;
       total += q;
@@ -116,7 +116,7 @@ export function traceSku(sku: string, inbound: Inbound[], moves: Move[], asOf: s
         for (const w of queue) { if (!rest) break; const t = Math.min(w.left, rest); if (t <= 0) continue; w.left -= t; rest -= t; (covers.get(w.m) ?? covers.set(w.m, []).get(w.m)!).push({ day: i.day, order: i.order, qty: t, unit: i.unit }); }
       }
       if (q > 0) layers.push({ day: i.day, qty: q, seq: seq++, src: [{ day: i.day, order: i.order, qty: q, unit: i.unit }] });
-      out.inbound.set(i, { closing: closing() });
+      out.inbound.set(i, { closing: closing(), idx });
       continue;
     }
     const m = e.mv!;
@@ -128,14 +128,14 @@ export function traceSku(sku: string, inbound: Inbound[], moves: Move[], asOf: s
       if (need > 0) { short += need; got.push({ day: null, order: null, qty: need }); queue.push({ m, left: need }); }
       total -= m.qty;
       took.set(m.ref, merge([...(took.get(m.ref) ?? []), ...got]));
-      out.moves.set(m, { closing: closing(), from: merge(got) });
+      out.moves.set(m, { idx, closing: closing(), from: merge(got) });
     } else if (m.kind === "lost") {
-      out.moves.set(m, { closing: closing() });
+      out.moves.set(m, { idx, closing: closing() });
     } else {
       const src = copyFirst(took.get(m.ref) ?? [], m.qty);
       layers.push({ day: m.day, qty: m.qty, seq: seq++, src });
       total += m.qty;
-      out.moves.set(m, { closing: closing() });
+      out.moves.set(m, { idx, closing: closing() });
     }
   }
   // Later stock covers the earlier sales that had none, oldest first: real purchases first, then In Transit orders by expected day.

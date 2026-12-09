@@ -226,7 +226,7 @@ export async function stockReport(from: string | null, to: string, today: string
 const asParent = (q: string, alts?: Alternates) => { const t = q.trim(); if (!t || !alts) return t; const p = resolveSku(t, alts); return p && p !== t.toUpperCase() ? p : t; };
 export const filterRows = (rows: Row[], q0: string, need: boolean, alts?: Alternates) => { const q = asParent(q0, alts); return rows.filter((x) => (!q || x.sku === q.toUpperCase() || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(q.toLowerCase())) && (!need || x.order)); };
 
-export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string; from: Source[]; closing: number; /** TikTok pre-order line (Shopee: never). */ pre: boolean; /** When it happened (ms), for the order inside a day. */ at: number; /** What a sale cost: real, provisional (In Transit) or pending. For the profit screen; not shown. */ cost?: SaleCost };
+export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string; from: Source[]; closing: number; /** TikTok pre-order line (Shopee: never). */ pre: boolean; /** Position in the order the stock was counted; newest first is the exact reverse. */ idx: number; /** What a sale cost: real, provisional (In Transit) or pending. For the profit screen; not shown. */ cost?: SaleCost };
 const MOVE_LABEL: Record<string, string> = { sale: "Sale", restock: "Cancelled", fd: "Failed Delivery", cr: "Returned", lost: "Lost" };
 
 /** Every stock movement in the selected dates (purchases in, sales out, goods back, lost), newest first. Lifetime = no start date. */
@@ -256,14 +256,14 @@ export async function movementRows(from: string | null, to: string, today: strin
   for (const sku of skus) {
     const tr = traceSku(sku, inBy.get(sku) ?? [], mvBy.get(sku) ?? [], today, transitBy.get(sku) ?? []); // run to today so later stock can cover earlier pre-orders; only the shown days are listed
     const n = names.get(sku) ?? { product: "", variation: "" };
-    for (const i of inBy.get(sku) ?? []) { const t = tr.inbound.get(i); if (t && i.day >= start && i.day <= end) out.push({ day: i.day, type: "Purchase", platform: "Purchase File", order: `Purchase Order ${i.order}`, product: n.product, variation: n.variation, sku, qty: i.qty, effect: "In", status: "Received", from: [], closing: t.closing, pre: false, at: 0 }); }
+    for (const i of inBy.get(sku) ?? []) { const t = tr.inbound.get(i); if (t && i.day >= start && i.day <= end) out.push({ day: i.day, type: "Purchase", platform: "Purchase File", order: `Purchase Order ${i.order}`, product: n.product, variation: n.variation, sku, qty: i.qty, effect: "In", status: "Received", from: [], closing: t.closing, pre: false, idx: t.idx }); }
     for (const m of mvBy.get(sku) ?? []) {
       const t = tr.moves.get(m); if (!t || m.day < start || m.day > end) continue;
-      out.push({ day: m.day, type: MOVE_LABEL[m.kind], platform: m.ref.startsWith("tt:") ? "TikTok" : "Shopee", order: m.ref.slice(m.ref.indexOf(":") + 1), product: n.product, variation: n.variation, sku, qty: m.qty, effect: m.kind === "sale" ? "Out" : m.kind === "lost" ? "–" : "In", status: st.get(m.ref) ?? "", from: t.from ?? [], closing: t.closing, pre: !!m.pre, at: m.at ?? 0, ...(t.cost ? { cost: t.cost } : {}) });
+      out.push({ day: m.day, type: MOVE_LABEL[m.kind], platform: m.ref.startsWith("tt:") ? "TikTok" : "Shopee", order: m.ref.slice(m.ref.indexOf(":") + 1), product: n.product, variation: n.variation, sku, qty: m.qty, effect: m.kind === "sale" ? "Out" : m.kind === "lost" ? "–" : "In", status: st.get(m.ref) ?? "", from: t.from ?? [], closing: t.closing, pre: !!m.pre, idx: t.idx, ...(t.cost ? { cost: t.cost } : {}) });
     }
   }
-  // Newest first, the exact reverse of the order the stock is counted: purchases are counted first on their day, so they come last; then by time.
-  return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.at - a.at || (a.order < b.order ? -1 : 1)));
+  // Newest first: the exact reverse of the order the stock was counted, so Closing Stock adds up line by line.
+  return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.idx - a.idx));
 }
 
 export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
