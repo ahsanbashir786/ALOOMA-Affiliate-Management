@@ -301,7 +301,7 @@ export async function loadOrderFormat(): Promise<Map<string, Format>> {
 export type OrderRow = { sku: string; product: string; variation: string; qty: number; format: Format | null };
 export type OrderPlan = { transit: TransitOrder[]; rows: OrderRow[]; /** Every SKU of the Inventory Order Format in the file's order (quantity 0 when nothing is needed), then the SKUs to order that are not in it. For the export. */ all: OrderRow[]; uplift: Uplift; noFormat: number };
 export type OrderTotals = { units: number; bags: number; cbm: number; rmb: number };
-export const orderTotals = (rows: OrderRow[]): OrderTotals => rows.reduce((t, x) => ({ units: t.units + x.qty, bags: t.bags + (x.format ? Math.ceil(x.qty / x.format.bag) : 0), cbm: t.cbm + (x.format ? x.qty / x.format.cbm : 0), rmb: t.rmb + (x.format ? x.qty * x.format.price : 0) }), { units: 0, bags: 0, cbm: 0, rmb: 0 });
+export const orderTotals = (rows: OrderRow[]): OrderTotals => rows.reduce((t, x) => ({ units: t.units + x.qty, bags: t.bags + (x.format ? x.qty / x.format.bag : 0), cbm: t.cbm + (x.format ? x.qty / x.format.cbm : 0), rmb: t.rmb + (x.format ? x.qty * x.format.price : 0) }), { units: 0, bags: 0, cbm: 0, rmb: 0 });
 
 /**
  * Inventory Order: what to order now, as at today (no calendar). Net pieces sold per day over the whole order history (a piece that came back from a
@@ -343,7 +343,7 @@ export async function orderPlan(today: string): Promise<OrderPlan> {
   for (const [sku, list] of inBy) {
     const r = stockOf(sku, list, mvBy.get(sku) ?? [], today);
     const f = formats.get(sku) ?? null;
-    const p = planSku(series.get(sku)!, r.stock + r.fd + r.cr, peak, f?.bag ?? 5, onWay.get(sku) ?? []);
+    const p = planSku(series.get(sku)!, r.stock + r.fd + r.cr, peak, 1, onWay.get(sku) ?? []) // exact pieces: no rounding up to a bag; Total Bags shows the fraction;
     if (p.qty > 0) { const nm = names.get(sku)!; out.push({ sku, product: nm.product, variation: nm.variation, qty: p.qty, format: f }); if (!f) noFormat++; }
   }
   const need = new Map(out.map((x) => [x.sku, x]));

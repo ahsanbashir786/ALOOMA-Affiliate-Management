@@ -136,7 +136,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               </div>} />
             <p className="px-5 pb-3 text-[13px] text-ink-3" data-testid="io-note">As at today. Ordered when stock lasts under 60 days; it arrives in 45 days and covers 60 more days (75 days of stock in total). Inventory In Transit is counted.{planAll.noFormat > 0 ? ` ${planAll.noFormat} SKU${planAll.noFormat > 1 ? "s are" : " is"} missing from the Inventory Order Format.` : ""}</p>
             <div className="grid grid-cols-2 gap-3 px-5 pb-4 sm:grid-cols-4" data-testid="io-totals">
-              {[["Units", fmtInt(ot.units)], ["Bags", fmtInt(ot.bags)], ["CBM", ot.cbm.toLocaleString("en-MY", { maximumFractionDigits: 2, minimumFractionDigits: 2 })], ["Total RMB", ot.rmb.toLocaleString("en-MY", { maximumFractionDigits: 0 })]].map(([k, v]) => (
+              {[["Units", fmtInt(ot.units)], ["Bags", ot.bags.toLocaleString("en-MY", { maximumFractionDigits: 2, minimumFractionDigits: 2 })], ["CBM", ot.cbm.toLocaleString("en-MY", { maximumFractionDigits: 2, minimumFractionDigits: 2 })], ["Total RMB", ot.rmb.toLocaleString("en-MY", { maximumFractionDigits: 0 })]].map(([k, v]) => (
                 <div key={k} className="rounded-xl border border-line bg-surface-2 px-4 py-2.5"><div className="text-[12px] text-ink-3">{k}</div><div className="text-[20px] font-semibold leading-tight text-ink tabular-nums" data-k={k}>{v}</div></div>
               ))}
             </div>
@@ -153,7 +153,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                       <Td className="font-mono text-[12px]">{x.sku}</Td>
                       <Td align="right" className="font-semibold" data-k="qty">{fmtInt(x.qty)}</Td>
                       <Td align="right">{f ? fmtInt(f.bag) : dash}</Td>
-                      <Td align="right">{f ? fmtInt(Math.ceil(x.qty / f.bag)) : dash}</Td>
+                      <Td align="right">{f ? (x.qty / f.bag).toLocaleString("en-MY", { maximumFractionDigits: 2 }) : dash}</Td>
                       <Td align="right">{f ? fmtInt(f.cbm) : dash}</Td>
                       <Td align="right">{f ? (x.qty / f.cbm).toFixed(2) : dash}</Td>
                       <Td align="right">{f ? f.price.toFixed(2) : dash}</Td>
