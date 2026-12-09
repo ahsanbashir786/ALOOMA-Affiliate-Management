@@ -35,7 +35,7 @@ export function planSku(series: ArrayLike<number>, sellable: number, peak?: Arra
   const trend = prev28 > 0 ? clamp(level28 / prev28, 0.8, 1.25) : 1, tf = 1 + 0.5 * (trend - 1);
   const today = n - 1;
   const rate = (d: number) => base * tf * pk(today + d);
-  const have = Math.max(0, sellable);
+  const have = sellable; // negative = pre-orders already sold with no stock: the first pieces that arrive pay them back
   // Stock in transit lands at the start of its expected day (a date already past counts as today).
   const arrAt = new Float64Array(MAX_DAYS);
   for (const x of arrivals) if (x.qty > 0) arrAt[Math.min(MAX_DAYS - 1, Math.max(0, Math.floor(x.day)))] += x.qty;
@@ -44,7 +44,7 @@ export function planSku(series: ArrayLike<number>, sellable: number, peak?: Arra
     const r = rate(d);
     s += arrAt[d];
     if (runOut === null && s - r <= 1e-9) runOut = r > 0 ? d + Math.max(0, s) / r : d;
-    s = Math.max(0, s - r); // an empty shelf sells nothing
+    s = s > 0 ? Math.max(0, s - r) : s; // an empty shelf sells nothing; pieces owed stay owed
     cum += r;
     if (d + 1 === LEAD_DAYS) { left = s; cumLead = cum; }
     if (d >= LEAD_DAYS && d < HORIZON) window += arrAt[d];

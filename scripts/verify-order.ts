@@ -86,4 +86,12 @@ ok(has("2026-11-01", "deepavali") && has("2026-11-09", "deepavali"), "Deepavali 
   const d = planSku(flat(200, 10), 300, null, 5, [{ day: 100, qty: 300 }]);
   ok(d.qty === 750 - 0 - 0 + 0 - 0 || d.qty >= 750 - 300, `an order landing on day 100 (inside the 75 days) is taken off (${d.qty})`);
 }
+{
+  // Pre-orders already sold (negative stock) are owed: they are paid back first, so they raise the order
+  const zero = planSku(flat(200, 10), 0), owed = planSku(flat(200, 10), -40);
+  ok(zero.qty === 750 && owed.qty === 790, `stock at -40 orders the 75 days plus the 40 owed (${zero.qty} -> ${owed.qty})`);
+  const t0 = planSku(flat(200, 10), 0, null, 5, [{ day: 50, qty: 100 }]), t1 = planSku(flat(200, 10), -40, null, 5, [{ day: 50, qty: 100 }]);
+  ok(t1.qty - t0.qty === 40, `In Transit pieces pay the owed pre-orders first: only 60 of 100 count (${t0.qty} vs ${t1.qty})`);
+  ok(planSku(flat(200, 10), -40, null, 5, [{ day: 100, qty: 300 }]).qty === planSku(flat(200, 10), 0, null, 5, [{ day: 100, qty: 300 }]).qty + 40, "an order landing later still pays the owed first");
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
