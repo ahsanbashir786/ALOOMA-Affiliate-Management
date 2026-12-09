@@ -51,7 +51,7 @@ async function main() {
       return body({ orders: all.slice(at, at + 2), next_page_token: at + 2 < all.length ? String(at + 2) : undefined });
     }
     if (p === "/order/202309/orders/search") {
-      let all = [0, 2, 40, 75].map((age, i) => ({ id: "SO" + i, status: "COMPLETED", is_sample_order: false, create_time: now - age * 86400, update_time: now, delivery_time: now - age * 86400 + 86400, payment: { total_amount: "55.50", currency: "MYR" }, tracking_number: "T" + i, shipping_provider: "J&T", buyer_email: "secret@example.com", recipient_address: { full_address: "SECRET ROAD" }, line_items: [{ sku_id: "SKU1", product_id: "P1", seller_sku: "S-1", display_status: "COMPLETED", sale_price: "55.50", product_name: "SECRET NAME" }] }));
+      let all = [0, 2, 40, 75].map((age, i) => ({ id: "SO" + i, status: "COMPLETED", is_sample_order: false, create_time: now - age * 86400, update_time: now, delivery_time: now - age * 86400 + 86400, payment: { total_amount: "55.50", currency: "MYR" }, tracking_number: "T" + i, shipping_provider: "J&T", buyer_email: "secret@example.com", recipient_address: { full_address: "SECRET ROAD" }, line_items: [{ sku_id: "SKU1", product_id: "P1", seller_sku: "S-1", display_status: "COMPLETED", sale_price: "55.50", product_name: "SECRET NAME", sku_type: i === 2 ? "PRE_ORDER" : "NORMAL" }] }));
       if (reqBody.create_time_ge !== undefined) all = all.filter((o) => o.create_time >= reqBody.create_time_ge && o.create_time < reqBody.create_time_lt);
       return body({ orders: all });
     }
@@ -256,6 +256,24 @@ async function main() {
   unsettledList = [];
   await runDataset("fin_unsettled", "manual", null, deps);
   check("fin 10 when nothing is unpaid, the list is empty", await count("tt_fin_unsettled") === 0);
+
+  // Refill Pre-Order Flag: only the date ranges that hold orders without the flag are read
+  {
+    const { preorderMissing } = await import("../src/lib/tiktok/sync");
+    await runDataset("orders", "manual", null, deps);
+    check("pre 01 the order sync saves each line's sku_type (PRE_ORDER / NORMAL)", (await q(sql`select lines->0->>'sku_type' as t from tt_orders where order_id = 'SO2'`))[0].t === "PRE_ORDER" && (await q(sql`select lines->0->>'sku_type' as t from tt_orders where order_id = 'SO0'`))[0].t === "NORMAL");
+    check("pre 02 nothing is missing right after a normal sync", (await preorderMissing()) === 0);
+    await q(sql`update tt_orders set lines = lines #- '{0,sku_type}', h = 'old' where order_id in ('SO2', 'SO3')`); // two old orders saved before the flag existed
+    check("pre 03 orders saved without the flag are counted as missing", (await preorderMissing()) === 2);
+    hits.length = 0; bodies.length = 0;
+    const rf = await runDataset("orders", "manual", null, { ...deps, preorder: true });
+    const reads = hits.filter((h) => h === "/order/202309/orders/search").length; // 2 probes of the date filter + one read per range
+    check("pre 04 the refill fills the flag back in and nothing is missing after", rf.status === "ok" && (await preorderMissing()) === 0 && (await q(sql`select lines->0->>'sku_type' as t from tt_orders where order_id = 'SO2'`))[0].t === "PRE_ORDER", JSON.stringify(rf));
+    hits.length = 0;
+    const rf2 = await runDataset("orders", "manual", null, { ...deps, preorder: true });
+    check("pre 05 pressing it again when nothing is missing reads no orders", rf2.status === "ok" && rf2.seen === 0, JSON.stringify(rf2));
+    check("pre 06 only the two date ranges holding the missing orders were read", reads === 4, `reads ${reads}`);
+  }
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

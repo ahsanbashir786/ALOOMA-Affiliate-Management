@@ -222,6 +222,29 @@ const num = (s) => Number(String(s).replace(/[^0-9.\-]/g, ""));
   const [dm] = await Promise.all([p.waitForEvent("download"), p.getByTestId("mv-export").click()]);
   await dm.saveAs(fp); const wmv = new (require("exceljs").Workbook)(); await wmv.xlsx.readFile(fp);
   ok(wmv.worksheets[0].rowCount === 1 + mvt.length && wmv.worksheets[0].getRow(1).getCell(2).value === "Type", "Stock Movement export has the same rows as the screen");
+  // 4b2. Pre-orders: a TikTok pre-order sold with no stock; Inbound Date stays blank until an In Transit order covers it
+  {
+    await db`delete from tt_orders where order_id like 'FX-PRE%'`; await db`delete from inv_transit where order_no = 99`; await db`delete from inv_transit_orders where order_no = 99`;
+    const pre = (id, hh, type) => db`insert into tt_orders (order_id, status, created_at, updated_at, tracking_number, lines) values (${id}, 'AWAITING_SHIPMENT', ${ts(add(D, 8)).replace(/\d\d:\d\d:\d\d/, hh)}::text::timestamptz, ${ts(add(D, 8)).replace(/\d\d:\d\d:\d\d/, hh)}::text::timestamptz, null, ${JSON.stringify([{ seller_sku: "FX-PRE-SKU", sku_type: type }])}::jsonb)`;
+    await pre("FX-PRE-1", "10:00:00", "PRE_ORDER"); await pre("FX-PRE-2", "11:00:00", "NORMAL");
+    await p.goto(`${URL0}?from=2000-01-01&to=${add(D, 10)}&mq=FX-PRE-SKU`, { waitUntil: "networkidle" });
+    const r1 = p.locator("[data-testid=mv-row]", { hasText: "FX-PRE-1" }), r2 = p.locator("[data-testid=mv-row]", { hasText: "FX-PRE-2" });
+    ok((await r1.getByTestId("mv-pre").count()) === 1 && (await r2.getByTestId("mv-pre").count()) === 0, "Stock Movement: a TikTok pre-order line shows a small Pre-Order under its status, a normal one does not");
+    ok(((await r1.locator("[data-k=from]").innerText()).trim() === "") && !/Before first stock/.test(await p.locator("[data-testid=mv-table]").innerText()), "Pre-order sale with no stock and no In Transit: Inbound Date is blank");
+    ok((await r1.locator("[data-k=closing]").innerText()).trim() === "-1" && (await r2.locator("[data-k=closing]").innerText()).trim() === "-2", "Closing Stock goes -1 then -2 as pre-orders keep coming (counted by order time)");
+    const rowsTxt = await p.locator("[data-testid=mv-row]").allInnerTexts();
+    ok(rowsTxt.findIndex((t) => /FX-PRE-2/.test(t)) < rowsTxt.findIndex((t) => /FX-PRE-1/.test(t)), "Same day: the later order is listed first (newest on top)");
+    const [dx] = await Promise.all([p.waitForEvent("download"), p.getByTestId("mv-export").click()]);
+    await dx.saveAs(fp); const wx = new (require("exceljs").Workbook)(); await wx.xlsx.readFile(fp);
+    const hx = wx.worksheets[0].getRow(1).values, rr = []; wx.worksheets[0].eachRow((r) => rr.push(r.values));
+    ok(hx[12] === "Order Status" && hx[13] === "Order Type" && rr.some((r) => /FX-PRE-1/.test(String(r[4])) && r[13] === "Pre-Order") && rr.some((r) => /FX-PRE-2/.test(String(r[4])) && r[13] === "Normal Order"), "Export: Order Type column after Order Status says Pre-Order or Normal Order");
+    await db`insert into inv_transit_orders (order_no, file_name, expected_date) values (99, 'fx.xlsx', ${add(D, 20)})`;
+    await db`insert into inv_transit (order_no, sku, product, variation, qty, unit_cost) values (99, 'FX-PRE-SKU', 'fx', 'fx', 5, 7.5)`;
+    await p.goto(`${URL0}?from=2000-01-01&to=${add(D, 10)}&mq=FX-PRE-SKU`, { waitUntil: "networkidle" });
+    const t1 = (await p.locator("[data-testid=mv-row]", { hasText: "FX-PRE-1" }).locator("[data-k=from]").innerText()).replace(/\s+/g, " ");
+    ok(/Expected/.test(t1) && /Purchase Order 99/.test(t1), `With an In Transit order: Inbound Date says Expected and the Purchase Order (${t1.trim()})`);
+    await db`delete from inv_transit where order_no = 99`; await db`delete from inv_transit_orders where order_no = 99`; await db`delete from tt_orders where order_id like 'FX-PRE%'`;
+  }
   await p.goto(`${URL0}?from=${add(D, 9)}&to=${add(D, 10)}`, { waitUntil: "networkidle" });
   ok(((await p.locator("[data-testid=mv-row]").allInnerTexts()).length) > 0 && (await p.getByTestId("mv-search-go").count()) === 1, "Stock Movement follows the selected dates and has a search icon");
   // 4c. Inventory Order: as at today, not by the calendar; search, dropdown, export

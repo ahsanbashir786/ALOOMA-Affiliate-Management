@@ -102,6 +102,17 @@ export function SyncBoard({ initial, connected, canAdmin, canRun, serverNow }: {
     } else setTimeout(refresh, 600);
   };
 
+  const refill = async () => {
+    setErr(null);
+    setStarting(true);
+    startedAt.current = Date.now();
+    const r = await fetch("/api/tiktok/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ preorder: true }) });
+    if (!r.ok) {
+      setStarting(false);
+      setErr(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? "Could not start the refill.");
+    } else setTimeout(refresh, 600);
+  };
+
   const busy = ov.running || starting;
   // "Stuck" = something says it is running but nothing has moved (no rows read, no run finished) for 90 seconds.
   const moveKey = `${ov.datasets.reduce((n, d) => n + (d.progress ?? 0), 0)}|${ov.runs[0]?.id ?? 0}|${ov.runs.filter((r) => r.status === "running").length}`;
@@ -222,6 +233,14 @@ export function SyncBoard({ initial, connected, canAdmin, canRun, serverNow }: {
               </div>
               {d.oldest && <p className="mt-0.5 text-[12px] text-ink-3" data-testid={`span-${d.key}`}>{span(d.oldest, d.newest)}</p>}
               {d.detail && <p className="mt-0.5 text-[12px] text-ink-3">{d.detail}</p>}
+              {d.key === "orders" && ov.preorderMissing > 0 && (
+                <div className="mt-2 border-t border-line pt-2">
+                  <p className="text-[12px] text-ink-3" data-testid="preorder-missing">{ov.preorderMissing.toLocaleString("en-MY")} orders have no pre-order flag yet</p>
+                  <button data-testid="preorder-refill" disabled={busy || !canRun} onClick={refill} className="mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2 disabled:opacity-50">
+                    <RefreshCw className="size-3.5" /> Refill Pre-Order Flag
+                  </button>
+                </div>
+              )}
               {d.lastError && <ErrText text={d.lastError} testId={`error-${d.key}`} />}
               {!d.lastError && d.note && <p className="mt-1 line-clamp-6 text-[12px] leading-snug text-warn" title={d.note} data-testid={`note-${d.key}`}>{d.note}</p>}
             </article>

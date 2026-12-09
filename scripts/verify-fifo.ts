@@ -50,4 +50,30 @@ ok(!c1.order && c2.order && c3.days === null && !c3.order && c4.order && c4.days
   ok(f3.from!.map((x) => `${x.day}:${x.qty}`).join(",") === "2026-02-01:8,2026-01-01:3" || f3.from!.reduce((a, x) => a + x.qty, 0) === 11, "Pieces put back keep their original purchase when sold again");
   ok(t.inbound.get(inb[1])!.closing === 20, "Closing stock after the second purchase");
 }
+
+{
+  // Pre-orders: sold with no stock, covered later (real purchase first, then In Transit by expected day).
+  const pin: Inbound[] = [{ sku: "P", day: "2026-03-01", qty: 10, unit: 5, order: 7 }];
+  const sales: Move[] = [
+    { sku: "P", day: "2026-02-10", qty: 6, kind: "sale", ref: "s1", at: 1 },
+    { sku: "P", day: "2026-02-11", qty: 8, kind: "sale", ref: "s2", at: 2 },
+    { sku: "P", day: "2026-03-20", qty: 3, kind: "sale", ref: "s3", at: 3 },
+  ];
+  const t = traceSku("P", pin, sales, "2026-04-01", [{ order: 31, day: "2026-05-01", qty: 100, unit: 9 }]);
+  const a = t.moves.get(sales[0])!, b = t.moves.get(sales[1])!, c = t.moves.get(sales[2])!;
+  ok(a.closing === -6 && b.closing === -14, "Closing stock keeps going negative while pre-orders keep coming");
+  ok(a.from!.length === 1 && a.from![0].day === "2026-03-01" && a.from![0].order === 7 && a.from![0].qty === 6 && !a.from![0].expected, "Pre-order sale covered by the purchase that arrived: shows that purchase");
+  ok(b.from!.length === 2 && b.from![0].order === 7 && b.from![0].qty === 4 && b.from![1].order === 31 && b.from![1].expected === true && b.from![1].qty === 4, "A partly covered sale splits: 4 from the purchase, 4 from the In Transit order");
+  ok(c.from!.length === 1 && c.from![0].order === 31 && c.from![0].expected === true, "Sold after the purchase ran out: waits for the In Transit order");
+  ok(eq(a.cost!.real, 30) && a.cost!.pending === 0 && eq(b.cost!.real, 20) && eq(b.cost!.provisional, 36) && c.cost!.pending === 0 && eq(c.cost!.provisional, 27), "Cost follows the covering stock: real, then provisional from In Transit");
+  const n = traceSku("P", pin, sales, "2026-04-01");
+  ok(n.moves.get(sales[1])!.from!.some((x) => x.day === null && x.qty === 4) && n.moves.get(sales[1])!.cost!.pending === 4 && n.moves.get(sales[2])!.cost!.real === 0 && n.moves.get(sales[2])!.cost!.pending === 3, "No In Transit upload: the pieces stay without a purchase and their cost is pending, never RM 0");
+  // Same day: a cancel is counted after its own sale, by time.
+  const day: Move[] = [
+    { sku: "Q", day: "2026-03-05", qty: 4, kind: "restock", ref: "x1", at: 20 },
+    { sku: "Q", day: "2026-03-05", qty: 4, kind: "sale", ref: "x1", at: 10 },
+  ];
+  const q = traceSku("Q", [{ sku: "Q", day: "2026-03-01", qty: 10, unit: 2, order: 1 }], day, "2026-03-31");
+  ok(q.moves.get(day[1])!.closing === 6 && q.moves.get(day[0])!.closing === 10 && q.moves.get(day[1])!.from![0].order === 1, "Same day: the sale is counted first, then its cancel puts the pieces back");
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

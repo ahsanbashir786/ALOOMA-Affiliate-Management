@@ -1,8 +1,9 @@
 import { LIFETIME_FROM } from "@/lib/range";
 import ExcelJS from "exceljs";
 import { requireView } from "@/lib/auth";
+import { inboundLines } from "@/lib/inventory/inbound-label";
 import { filterMoves, loadAlternates, movementRows } from "@/lib/inventory/load";
-import { addDaysISO, todayKL } from "@/lib/time";
+import { todayKL } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,9 @@ export async function GET(req: Request) {
   const to = u.searchParams.get("to") || today, from = u.searchParams.get("from") || LIFETIME_FROM;
   const rows = filterMoves(await movementRows(from, to, today), u.searchParams.get("mq") ?? "", await loadAlternates());
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Stock Movement");
-  ws.addRow(["Date", "Type", "Platform", "Order No", "Product", "Variation", "SKU", "Qty", "Stock", "Inbound Date", "Closing Stock", "Order Status"]).font = { bold: true };
-  for (const x of rows) ws.addRow([x.day, x.type, x.platform, x.order, x.product, x.variation, x.sku, x.qty, x.effect === "In" ? "In" : x.effect === "Out" ? "Out" : "No Change", x.from.map((s) => `${s.day ?? "Before first stock"}${s.order != null ? ` (Purchase Order ${s.order})` : ""}${x.from.length > 1 ? ` x${s.qty}` : ""}`).join("; "), x.closing, x.status]);
-  ws.columns.forEach((c, i) => { c.width = [12, 26, 14, 26, 30, 22, 26, 8, 11, 34, 14, 20][i]; });
+  ws.addRow(["Date", "Type", "Platform", "Order No", "Product", "Variation", "SKU", "Qty", "Stock", "Inbound Date", "Closing Stock", "Order Status", "Order Type"]).font = { bold: true };
+  for (const x of rows) ws.addRow([x.day, x.type, x.platform, x.order, x.product, x.variation, x.sku, x.qty, x.effect === "In" ? "In" : x.effect === "Out" ? "Out" : "No Change", x.type === "Purchase" ? "" : inboundLines(x.from).map((s, _k, all) => `${s.expected ? (s.date ? `Expected ${s.date}` : "") : (s.date ?? "")}${s.order != null ? `${s.date ? " " : ""}(Purchase Order ${s.order})` : ""}${all.length > 1 ? ` x${s.qty}` : ""}`).join("; "), x.closing, x.status, x.pre ? "Pre-Order" : "Normal Order"]);
+  ws.columns.forEach((c, i) => { c.width = [12, 26, 14, 26, 30, 22, 26, 8, 11, 34, 14, 20, 14][i]; });
   ws.views = [{ state: "frozen", ySplit: 1 }];
   const buf = await wb.xlsx.writeBuffer();
   return new Response(buf as ArrayBuffer, { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="Stock-Movement-${to}.xlsx"` } });

@@ -5,7 +5,7 @@ import { dayKL, addDaysISO, daysBetweenISO } from "@/lib/time";
 import { LIFETIME_FROM } from "@/lib/range";
 import { planSku, MAX_DAYS } from "./order";
 import { measureUplift, peakFactors, type Uplift } from "./peaks";
-import { cover, stockOf, traceSku, type Inbound, type Move, type Source } from "./fifo";
+import { cover, stockOf, traceSku, type Inbound, type Move, type SaleCost, type Source, type TransitIn } from "./fifo";
 import { expandSku, resolveSku, type Alternates, type Bundles } from "./sku";
 
 /**
@@ -40,7 +40,7 @@ const NOT_OUT_TT = new Set(["UNPAID", "ON_HOLD", "PENDING_PAYMENT"]);
 const NOT_OUT_SP = new Set(["UNPAID", "PENDING_PAYMENT"]);
 const q = async <T>(s: ReturnType<typeof sql>) => (await db.execute(s)) as unknown as T[];
 const has = (v: unknown) => !!String(v ?? "").trim();
-type J = { seller_sku?: string; sku?: string; qty?: number; quantity?: number };
+type J = { seller_sku?: string; sku?: string; qty?: number; quantity?: number; sku_type?: string };
 const json = (v: unknown): J[] => { try { const x = typeof v === "string" ? JSON.parse(v) : v; return Array.isArray(x) ? x : []; } catch { return []; } };
 
 export async function loadBundles(): Promise<Bundles> {
@@ -67,6 +67,7 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
   let firstTikTok: string | null = null, firstShopee: string | null = null, lastOrderDay: string | null = null;
   const note = (d: string, shopee: boolean) => { if (shopee) { if (!firstShopee || d < firstShopee) firstShopee = d; } else if (!firstTikTok || d < firstTikTok) firstTikTok = d; if (!lastOrderDay || d > lastOrderDay) lastOrderDay = d; };
   const failed = new Set<string>();
+  const ms = (x: unknown) => { const t = x ? new Date(x as string).getTime() : NaN; return Number.isFinite(t) ? t : 0; };
 
   const tt = await q<{ order_id: string; status: string | null; created_at: string; updated_at: string | null; tracking_number: string | null; lines: unknown }>(sql`
     select order_id, status, created_at, updated_at, tracking_number, lines from tt_orders where created_at is not null and lines is not null`);
@@ -78,16 +79,18 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     const cDay = dayKL(o.created_at), uDay = dayKL(o.updated_at ?? o.created_at);
     note(cDay, false);
     const ref = `tt:${o.order_id}`;
+    const cAt = ms(o.created_at), uAt = Math.max(cAt, ms(o.updated_at ?? o.created_at));
+    const pre = json(o.lines).some((l) => String(l.sku_type ?? "").toUpperCase() === "PRE_ORDER");
     for (const [sku, qty] of count) {
-      moves.push({ sku, day: cDay, qty, kind: "sale", ref });
+      moves.push({ sku, day: cDay, qty, kind: "sale", ref, at: cAt, pre });
       if (st === "CANCELLED") {
         const back = uDay < cDay ? cDay : uDay;
-        if (!has(o.tracking_number)) moves.push({ sku, day: back, qty, kind: "restock", ref }); // cancelled before it was shipped
+        if (!has(o.tracking_number)) moves.push({ sku, day: back, qty, kind: "restock", ref, at: uAt }); // cancelled before it was shipped
         else {
           const p = parcels.get(`tiktok|${o.order_id}|`); // what TikTok says happened to the parcel
-          if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
-          else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref });
-          else if (p?.outcome === "lost") moves.push({ sku, day: back, qty, kind: "lost", ref });
+          if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref, at: Math.max(cAt, p.backAt ? ms(p.backAt) : uAt) }); }
+          else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref, at: uAt });
+          else if (p?.outcome === "lost") moves.push({ sku, day: back, qty, kind: "lost", ref, at: uAt });
           else if (!p || p.outcome === "in_progress") { seen.waiting = (seen.waiting ?? 0) + qty; if (seen.waitBy) seen.waitBy.set(sku, (seen.waitBy.get(sku) ?? 0) + qty); }
         }
       }
@@ -103,15 +106,16 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     const cDay = dayKL(o.created_at), uDay = dayKL(o.remote_updated_at ?? o.created_at);
     note(cDay, true);
     const ref = `sp:${o.order_sn}`;
+    const cAt = ms(o.created_at), uAt = Math.max(cAt, ms(o.remote_updated_at ?? o.created_at));
     const cancelled = st === "CANCELLED" || st === "IN_CANCEL";
     for (const [sku, qty] of count) {
-      moves.push({ sku, day: cDay, qty, kind: "sale", ref });
-      if (!cancelled && parcels.get(`shopee|${o.order_sn}|`)?.outcome === "lost") moves.push({ sku, day: uDay < cDay ? cDay : uDay, qty, kind: "lost", ref }); // lost by the courier, order still shows Completed
+      moves.push({ sku, day: cDay, qty, kind: "sale", ref, at: cAt });
+      if (!cancelled && parcels.get(`shopee|${o.order_sn}|`)?.outcome === "lost") moves.push({ sku, day: uDay < cDay ? cDay : uDay, qty, kind: "lost", ref, at: uAt }); // lost by the courier, order still shows Completed
       if (cancelled) {
         const back = uDay < cDay ? cDay : uDay, p = parcels.get(`shopee|${o.order_sn}|`);
-        if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref }); }
-        else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref });
-        else if (p?.outcome === "lost") moves.push({ sku, day: back, qty, kind: "lost", ref });
+        if (p?.outcome === "returned") { failed.add(ref); const d = p.backAt ? dayKL(p.backAt) : back; moves.push({ sku, day: d < cDay ? cDay : d, qty, kind: "fd", ref, at: Math.max(cAt, p.backAt ? ms(p.backAt) : uAt) }); }
+        else if (p?.outcome === "not_picked") moves.push({ sku, day: back, qty, kind: "restock", ref, at: uAt });
+        else if (p?.outcome === "lost") moves.push({ sku, day: back, qty, kind: "lost", ref, at: uAt });
         else if (!p || p.outcome === "in_progress") { seen.waiting = (seen.waiting ?? 0) + qty; if (seen.waitBy) seen.waitBy.set(sku, (seen.waitBy.get(sku) ?? 0) + qty); }
       }
     }
@@ -124,7 +128,7 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     const ref = `tt:${r.order_id}`; if (failed.has(ref) || !r.at) continue;
     const count = new Map<string, number>();
     for (const l of json(r.skus)) put(count, l.seller_sku, 1);
-    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: r.st.includes("LOST") ? "lost" : "cr", ref });
+    for (const [sku, qty] of count) moves.push({ sku, day: dayKL(r.at), qty, kind: r.st.includes("LOST") ? "lost" : "cr", ref, at: ms(r.at) });
   }
   const spr = await q<{ return_sn: string; order_sn: string; items: unknown; at: string }>(sql`select return_sn, order_sn, items, coalesce(remote_updated_at, created_at)::text as at from shopee_returns`);
   for (const r of spr) {
@@ -134,7 +138,7 @@ export async function loadMoves(bundles: Bundles, alts: Alternates, seen: { bund
     if (p.outcome === "returned" && !p.backAt) continue;
     const count = new Map<string, number>();
     for (const i of json(r.items)) { const n = Number(i.qty ?? 0); if (n > 0) put(count, i.sku, n); }
-    for (const [sku, qty] of count) moves.push({ sku, day, qty, kind: p.outcome === "lost" ? "lost" : "cr", ref });
+    for (const [sku, qty] of count) moves.push({ sku, day, qty, kind: p.outcome === "lost" ? "lost" : "cr", ref, at: ms(p.backAt ?? r.at) });
   }
   return { moves, firstTikTok, firstShopee, lastOrderDay };
 }
@@ -222,14 +226,16 @@ export async function stockReport(from: string | null, to: string, today: string
 const asParent = (q: string, alts?: Alternates) => { const t = q.trim(); if (!t || !alts) return t; const p = resolveSku(t, alts); return p && p !== t.toUpperCase() ? p : t; };
 export const filterRows = (rows: Row[], q0: string, need: boolean, alts?: Alternates) => { const q = asParent(q0, alts); return rows.filter((x) => (!q || x.sku === q.toUpperCase() || `${x.product} ${x.variation} ${x.sku}`.toLowerCase().includes(q.toLowerCase())) && (!need || x.order)); };
 
-export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string; from: Source[]; closing: number };
+export type MoveRow = { day: string; type: string; platform: string; order: string; product: string; variation: string; sku: string; qty: number; effect: "In" | "Out" | "–"; status: string; from: Source[]; closing: number; /** TikTok pre-order line (Shopee: never). */ pre: boolean; /** When it happened (ms), for the order inside a day. */ at: number; /** What a sale cost: real, provisional (In Transit) or pending. For the profit screen; not shown. */ cost?: SaleCost };
 const MOVE_LABEL: Record<string, string> = { sale: "Sale", restock: "Cancelled", fd: "Failed Delivery", cr: "Returned", lost: "Lost" };
 
 /** Every stock movement in the selected dates (purchases in, sales out, goods back, lost), newest first. Lifetime = no start date. */
 export async function movementRows(from: string | null, to: string, today: string): Promise<MoveRow[]> {
   const [bundles, alts, parcels] = await Promise.all([loadBundles(), loadAlternates(), loadParcels()]);
   const seen = { bundleLines: 0 };
-  const [inbound, mv] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen, parcels)]);
+  const [inbound, mv, tr0] = await Promise.all([loadInbound(alts), loadMoves(bundles, alts, seen, parcels), loadTransit(alts, today)]);
+  const transitBy = new Map<string, TransitIn[]>();
+  for (const x of tr0.lines) (transitBy.get(x.sku) ?? transitBy.set(x.sku, []).get(x.sku)!).push({ order: x.order, day: x.day, qty: x.qty, unit: x.unit, guess: x.guess });
   const end = to > today ? today : to, start = !from || from <= LIFETIME_FROM ? "0000-00-00" : from;
   const names = new Map<string, { product: string; variation: string }>();
   const tidy = (t: string) => t.replace(/\bwaterproof\b/gi, "Waterproof");
@@ -248,15 +254,16 @@ export async function movementRows(from: string | null, to: string, today: strin
   for (const i of inb) (inBy.get(i.sku) ?? inBy.set(i.sku, []).get(i.sku)!).push(i);
   for (const m of mv.moves) (mvBy.get(m.sku) ?? mvBy.set(m.sku, []).get(m.sku)!).push(m);
   for (const sku of skus) {
-    const tr = traceSku(sku, inBy.get(sku) ?? [], mvBy.get(sku) ?? [], end);
+    const tr = traceSku(sku, inBy.get(sku) ?? [], mvBy.get(sku) ?? [], today, transitBy.get(sku) ?? []); // run to today so later stock can cover earlier pre-orders; only the shown days are listed
     const n = names.get(sku) ?? { product: "", variation: "" };
-    for (const i of inBy.get(sku) ?? []) { const t = tr.inbound.get(i); if (t && i.day >= start) out.push({ day: i.day, type: "Purchase", platform: "Purchase File", order: `Purchase Order ${i.order}`, product: n.product, variation: n.variation, sku, qty: i.qty, effect: "In", status: "Received", from: [], closing: t.closing }); }
+    for (const i of inBy.get(sku) ?? []) { const t = tr.inbound.get(i); if (t && i.day >= start && i.day <= end) out.push({ day: i.day, type: "Purchase", platform: "Purchase File", order: `Purchase Order ${i.order}`, product: n.product, variation: n.variation, sku, qty: i.qty, effect: "In", status: "Received", from: [], closing: t.closing, pre: false, at: 0 }); }
     for (const m of mvBy.get(sku) ?? []) {
-      const t = tr.moves.get(m); if (!t || m.day < start) continue;
-      out.push({ day: m.day, type: MOVE_LABEL[m.kind], platform: m.ref.startsWith("tt:") ? "TikTok" : "Shopee", order: m.ref.slice(m.ref.indexOf(":") + 1), product: n.product, variation: n.variation, sku, qty: m.qty, effect: m.kind === "sale" ? "Out" : m.kind === "lost" ? "–" : "In", status: st.get(m.ref) ?? "", from: t.from ?? [], closing: t.closing });
+      const t = tr.moves.get(m); if (!t || m.day < start || m.day > end) continue;
+      out.push({ day: m.day, type: MOVE_LABEL[m.kind], platform: m.ref.startsWith("tt:") ? "TikTok" : "Shopee", order: m.ref.slice(m.ref.indexOf(":") + 1), product: n.product, variation: n.variation, sku, qty: m.qty, effect: m.kind === "sale" ? "Out" : m.kind === "lost" ? "–" : "In", status: st.get(m.ref) ?? "", from: t.from ?? [], closing: t.closing, pre: !!m.pre, at: m.at ?? 0, ...(t.cost ? { cost: t.cost } : {}) });
     }
   }
-  return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : a.order < b.order ? -1 : 1));
+  // Newest first, the exact reverse of the order the stock is counted: purchases are counted first on their day, so they come last; then by time.
+  return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.at - a.at || (a.order < b.order ? -1 : 1)));
 }
 
 export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
@@ -267,11 +274,11 @@ export const filterMoves = (rows: MoveRow[], q: string, alts?: Alternates) => {
 export type TransitItem = { sku: string; product: string; variation: string; qty: number; unit: number; cost: number };
 export type TransitOrder = { items: TransitItem[]; order: number; file: string | null; skus: number; pieces: number; cost: number; /** chosen by the user ("" when not chosen yet) */ date: string; /** the day it is counted from: the chosen date, or 45 days after the upload when none is chosen */ counted: string };
 /** Inventory In Transit: purchases on the way, per order, and per SKU the pieces and the day they are counted from. A date already past counts as today. */
-export async function loadTransit(alts: Alternates, today: string): Promise<{ orders: TransitOrder[]; lines: { sku: string; qty: number; day: string }[] }> {
+export async function loadTransit(alts: Alternates, today: string): Promise<{ orders: TransitOrder[]; lines: { sku: string; qty: number; day: string; order: number; unit: number; guess: boolean }[] }> {
   const o = await q<{ order_no: number; file_name: string | null; expected: string | null; up: string }>(sql`select order_no, file_name, to_char(expected_date, 'YYYY-MM-DD') as expected, to_char(uploaded_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as up from inv_transit_orders order by order_no`);
   const l = await q<{ order_no: number; sku: string; product: string | null; variation: string | null; qty: number; unit_cost: string }>(sql`select order_no, sku, product, variation, qty, unit_cost::text from inv_transit order by order_no, id`);
   const meta = new Map(o.map((x) => [Number(x.order_no), { file: x.file_name, date: x.expected ?? "", counted: x.expected ?? addDaysISO(x.up, 45) }]));
-  const orders = new Map<number, TransitOrder>(), lines: { sku: string; qty: number; day: string }[] = [], skus = new Map<number, Set<string>>();
+  const orders = new Map<number, TransitOrder>(), lines: { sku: string; qty: number; day: string; order: number; unit: number; guess: boolean }[] = [], skus = new Map<number, Set<string>>();
   for (const x of l) {
     const m = meta.get(Number(x.order_no)); if (!m) continue;
     const t = orders.get(Number(x.order_no)) ?? { items: [], order: Number(x.order_no), file: m.file, skus: 0, pieces: 0, cost: 0, date: m.date, counted: m.counted };
@@ -279,7 +286,7 @@ export async function loadTransit(alts: Alternates, today: string): Promise<{ or
     t.pieces += Number(x.qty); t.cost += Number(x.qty) * Number(x.unit_cost);
     (skus.get(t.order) ?? skus.set(t.order, new Set()).get(t.order)!).add(x.sku);
     orders.set(t.order, t);
-    lines.push({ sku: resolveSku(x.sku, alts), qty: Number(x.qty), day: m.counted < today ? today : m.counted });
+    lines.push({ sku: resolveSku(x.sku, alts), qty: Number(x.qty), day: m.counted < today ? today : m.counted, order: Number(x.order_no), unit: Number(x.unit_cost), guess: !m.date });
   }
   for (const t of orders.values()) t.skus = skus.get(t.order)!.size;
   return { orders: [...orders.values()], lines };

@@ -9,7 +9,7 @@ import { str } from "./map";
 
 export type DatasetKey = "products" | "affiliate_orders" | "sample_requests" | "orders" | "sample_orders" | "open_collabs" | "videos" | "lives" | "returns" | "cancellations" | "parcels" | "shop_daily" | "fin_statements" | "fin_transactions" | "fin_unsettled";
 
-export type SyncDeps = { cfg?: TikTokConfig | null; f?: Fetch; sleep?: (ms: number) => Promise<void>; pauseMs?: number; now?: () => Date; /** Read the whole history (back to the "history from" date), not just the recent days. */ backfill?: boolean; /** With a backfill: read everything again, even ranges already loaded. */ reread?: boolean };
+export type SyncDeps = { cfg?: TikTokConfig | null; f?: Fetch; sleep?: (ms: number) => Promise<void>; pauseMs?: number; now?: () => Date; /** Read the whole history (back to the "history from" date), not just the recent days. */ backfill?: boolean; /** With a backfill: read everything again, even ranges already loaded. */ reread?: boolean; /** Refill only: read just the 30-day windows of orders that have no pre-order flag yet (the Refill Pre-Order Flag button). */ preorder?: boolean };
 export type RunResult = { dataset: DatasetKey; status: "ok" | "failed" | "skipped"; pages: number; seen: number; changed: number; error?: string };
 
 /** Display order = run order. `table` is where the rows land. */
@@ -205,7 +205,16 @@ async function windowed(spec: WSpec, ctx: Ctx, c: Counter) {
   };
   // A recent window and an ancient one: if TikTok ignored the filter, the ancient window would still return today's records.
   const filterWorks = async () => (await insideWindow(nowS - 7 * DAY, hiAll)) && (await insideWindow(nowS - 3650 * DAY, nowS - 3640 * DAY));
-  if (!(await filterWorks())) return sequential(spec, ctx, c);
+  if (!(await filterWorks())) {
+    if (ctx.deps.preorder) throw new Error("TikTok did not accept the date filter, so nothing was refilled. Nothing was changed.");
+    return sequential(spec, ctx, c);
+  }
+  if (ctx.deps.preorder) {
+    const wins = await preorderWindows();
+    for (let k = 0; k < wins.length; k += 3) await Promise.all(wins.slice(k, k + 3).map(([lo, hi]) => scan(lo, hi)));
+    c.note = wins.length ? `Pre-order flag refilled for ${wins.length} date range${wins.length === 1 ? "" : "s"}.` : "Every order already has the pre-order flag.";
+    return;
+  }
   if (!ctx.full && ctx.watermark && !ctx.backfill) { await scan(Math.floor(ctx.watermark.getTime() / 1000) - 2 * DAY, hiAll); return; }
   // Full read: the whole history back to "history from" when backfilling, otherwise the last 90 days (the daily re-read that catches status changes).
   const floorS = ctx.backfill ? Math.floor(Date.parse(ctx.historyFrom + "T00:00:00Z") / 1000) : nowS - 90 * DAY;
@@ -215,6 +224,26 @@ async function windowed(spec: WSpec, ctx: Ctx, c: Counter) {
   const todo = wins.filter(([lo, hi]) => !covered(ctx, dateOf(lo), dateOf(hi)));
   for (let k = 0; k < todo.length; k += 3) await Promise.all(todo.slice(k, k + 3).map(([lo, hi]) => scan(lo, hi)));
   if (ctx.backfill) { c.loadedFrom = dateOf(floorS); c.loadedTo = dateOf(hiAll - DAY); }
+}
+
+/** Orders saved before the pre-order flag existed: their first line has no sku_type key. */
+const NO_FLAG = sql`o.lines is not null and jsonb_array_length(o.lines) > 0 and not (o.lines->0 ? 'sku_type')`;
+export async function preorderMissing(): Promise<number> {
+  const [r] = await rows<{ n: number }>(sql`select count(*)::int as n from tt_orders o where ${NO_FLAG}`);
+  return r?.n ?? 0;
+}
+/** 30-day windows (newest first, as epoch seconds) that hold at least one order without the flag, so nothing else is read. */
+async function preorderWindows(): Promise<[number, number][]> {
+  const days = await rows<{ d: string }>(sql`select distinct to_char(o.created_at at time zone 'UTC', 'YYYY-MM-DD') as d from tt_orders o where ${NO_FLAG} order by d desc`);
+  const out: [number, number][] = [];
+  let floorD = "9999-12-31";
+  for (const { d } of days) {
+    if (d >= floorD) continue;
+    const lo = addDaysISO(d, -29), hi = addDaysISO(d, 2); // a day of margin at the top for the time-zone edge
+    out.push([Math.floor(Date.parse(lo + "T00:00:00Z") / 1000), Math.floor(Date.parse(hi + "T00:00:00Z") / 1000)]);
+    floorD = lo;
+  }
+  return out;
 }
 
 /** Date windows from "end" back to "floor", newest first. */
@@ -393,7 +422,7 @@ export async function runDataset(key: DatasetKey, trigger: "manual" | "schedule"
     await rows(sql`update tt_sync_runs set status = 'ok', finished_at = now(), pages = ${c.pages}, rows_seen = ${c.seen}, rows_changed = ${c.changed}, error = ${note} where id = ${run.id}`);
     await rows(sql`
       insert into tt_sync_state (dataset, watermark, last_success_at, records, last_error)
-      values (${key}, ${full ? now.toISOString() : (watermark ?? now).toISOString()}::timestamptz, now(), ${cnt.n}, null)
+      values (${key}, ${full && !deps.preorder ? now.toISOString() : (watermark ?? now).toISOString()}::timestamptz, now(), ${cnt.n}, null)
       on conflict (dataset) do update set watermark = excluded.watermark, last_success_at = now(), records = excluded.records, last_error = null, updated_at = now()`);
     return { dataset: key, status: "ok", pages: c.pages, seen: c.seen, changed: c.changed, ...(note ? { error: note } : {}) };
   } catch (e) {
@@ -484,7 +513,7 @@ export function isDue(nowMs: number, lastStartedMs: number | null, s: Pick<SyncS
 // ───────── what the screen shows ─────────
 export type DatasetView = { key: DatasetKey; label: string; icon: string; what: string; records: number; lastSuccessAt: string | null; lastError: string | null; /** A short extra line, e.g. how many products the SKUs belong to. */ detail: string | null; /** The oldest and newest record held (dates), so you can see how far back the data goes. */ oldest: string | null; newest: string | null; /** A warning from the latest successful run, e.g. how many records TikTok would not return. */ note: string | null; running: boolean; progress: number | null };
 export type RunView = { id: number; dataset: DatasetKey; label: string; startedAt: string; durationSec: number | null; status: string; trigger: string; changed: number; seen: number; error: string | null; by: string | null };
-export type SyncOverview = { /** Sample orders in the shop's order list, and how many of them belong to a creator through a sample request. */ samples: { orders: number; matched: number }; /** The server's clock when this was built (lets the first browser render match the server's). */ now: number; datasets: DatasetView[]; runs: RunView[]; running: boolean; lastFullAt: string | null; nextAt: string | null; settings: SyncSettings };
+export type SyncOverview = { /** Sample orders in the shop's order list, and how many of them belong to a creator through a sample request. */ samples: { orders: number; matched: number }; /** The server's clock when this was built (lets the first browser render match the server's). */ now: number; datasets: DatasetView[]; runs: RunView[]; running: boolean; lastFullAt: string | null; nextAt: string | null; settings: SyncSettings; /** TikTok orders saved without the pre-order flag (the Refill Pre-Order Flag button fills them). */ preorderMissing: number };
 
 export async function syncOverview(): Promise<SyncOverview> {
   const [states, running, runs, lastSched, settings, latest] = await Promise.all([
@@ -527,5 +556,6 @@ export async function syncOverview(): Promise<SyncOverview> {
     lastFullAt: times.length ? new Date(Math.min(...times)).toISOString() : null,
     nextAt: settings.enabled && last ? new Date(last + settings.everyMinutes * 60_000).toISOString() : null,
     settings,
+    preorderMissing: await preorderMissing(),
   };
 }

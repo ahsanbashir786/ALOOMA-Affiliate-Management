@@ -9,6 +9,7 @@ import { UploadInbound, UploadTransit } from "@/components/inventory/upload-inbo
 import { TransitRemove } from "@/components/inventory/transit-row-actions";
 import { TransitTable } from "@/components/inventory/transit-table";
 import { SkuSearch } from "@/components/inventory/sku-search";
+import { inboundLines } from "@/lib/inventory/inbound-label";
 import { filterMoves, filterOrder, filterRows, loadAlternates, movementRows, orderPlan, orderTotals, stockReport } from "@/lib/inventory/load";
 import { EVENTS, EVENT_SHORT } from "@/lib/inventory/peaks";
 import { LIFETIME_FROM } from "@/lib/range";
@@ -113,9 +114,9 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                       <Td className="font-mono text-[12px]">{x.sku}</Td>
                       <Td align="right" data-k="qty">{fmtInt(x.qty)}</Td>
                       <Td><Badge tone={x.effect === "In" ? "good" : x.effect === "Out" ? "critical" : "neutral"}>{x.effect === "–" ? "No Change" : x.effect}</Badge></Td>
-                      <Td className="w-px whitespace-nowrap pr-2 text-[12.5px]" data-k="from">{x.from.length === 0 ? <span className="text-ink-3">–</span> : <>{x.from.slice(0, 3).map((s, k) => <div key={k}>{s.day ? fmtDayLabel(s.day) : "Before first stock"}{x.from.length > 1 ? ` · ${fmtInt(s.qty)} pcs` : ""}{s.order != null && <span className="block text-[11px] leading-tight text-ink-3">Purchase Order {s.order}</span>}</div>)}{x.from.length > 3 && <span className="text-[11px] text-ink-3">+{x.from.length - 3} more</span>}</>}</Td>
+                      <Td className="w-px whitespace-nowrap pr-2 text-[12.5px]" data-k="from">{x.type === "Purchase" ? <span className="text-ink-3">–</span> : <>{inboundLines(x.from).slice(0, 3).map((s, k, all) => <div key={k}>{s.expected ? (s.date ? `Expected ${fmtDayLabel(s.date)}` : null) : s.date ? fmtDayLabel(s.date) : null}{all.length > 1 ? `${s.date ? " · " : ""}${fmtInt(s.qty)} pcs` : ""}{s.order != null && <span className="block text-[11px] leading-tight text-ink-3">Purchase Order {s.order}</span>}</div>)}</>}</Td>
                       <Td align="right" className="w-px whitespace-nowrap pl-2 font-medium" data-k="closing">{fmtInt(x.closing)}</Td>
-                      <Td className="max-w-[150px] truncate text-ink-3" title={x.status}>{x.status}</Td>
+                      <Td className="max-w-[150px] text-ink-3"><span className="block truncate" title={x.status}>{x.status}</span>{x.pre && <span className="block text-[11px] leading-tight font-medium text-ink-2" data-testid="mv-pre">Pre-Order</span>}</Td>
                     </tr>
                   ))}
                   {!mg.rows.length && <tr><Td colSpan={12} className="py-8 text-center text-ink-3">Nothing matches.</Td></tr>}
