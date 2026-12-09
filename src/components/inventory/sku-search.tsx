@@ -38,7 +38,7 @@ export function SkuSearch({ value, param = "q", keep, options, placeholder = "Se
           </ul>
         )}
       </div>
-      <button type="submit" aria-label="Search" data-testid={`${testId}-go`} className="inline-flex size-9 items-center justify-center rounded-lg border border-line-strong text-ink-2 hover:bg-surface-2"><Search className="size-4" /></button>
+      <button type="submit" aria-label="Search" data-testid={`${testId}-go`} className="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border border-line-strong text-ink-2 transition-transform duration-75 hover:bg-surface-2 active:scale-90 active:border-brand active:bg-brand-soft active:text-brand focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none"><Search className="size-4" /></button>
       {value && <button type="button" onClick={() => { setV(""); router.push(href("/inventory/stock-movement", { ...keep, [param]: undefined })); }} className="text-[12px] text-ink-3 hover:text-ink">Clear</button>}
     </form>
   );

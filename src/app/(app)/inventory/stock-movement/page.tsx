@@ -68,7 +68,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
               <div className="flex flex-wrap items-center gap-2">
                 <SkuSearch value={qs} keep={{ ...keep, q: undefined, page: undefined, need: need ? "yes" : undefined }} options={r.rows.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} />
                 <a href={href("/inventory/stock-movement", { ...keep, need: need ? undefined : "yes", page: undefined })} data-testid="sm-need" className={`inline-flex h-9 items-center rounded-lg border px-3 text-[13px] font-medium ${need ? "border-brand bg-brand-soft text-brand" : "border-line-strong text-ink-2 hover:bg-surface-2"}`}>Stock Order: Yes</a>
-                <a href={href("/inventory/stock-movement/export", { from: keep.from, to: keep.to, q: qs || undefined, need: need ? "yes" : undefined })} data-testid="sm-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
+                <a href={href("/inventory/stock-movement/export", { from: keep.from, to: keep.to, q: qs || undefined, need: need ? "yes" : undefined })} data-testid="sm-export" className="cursor-pointer transition-transform duration-75 active:scale-95 active:bg-brand-soft inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1100px] border-collapse" data-testid="sm-table">
@@ -97,7 +97,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
             <CardHeader title="Stock Movement" action={
               <div className="flex flex-wrap items-center gap-2">
                 <SkuSearch value={mq} param="mq" testId="mv-search" placeholder="Choose SKU, or type Product / Order No" options={r.rows.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} keep={{ ...keep, mq: undefined, mpage: undefined }} />
-                <a href={href("/inventory/stock-movement/moves-export", { from: keep.from, to: keep.to, mq: mq || undefined })} data-testid="mv-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
+                <a href={href("/inventory/stock-movement/moves-export", { from: keep.from, to: keep.to, mq: mq || undefined })} data-testid="mv-export" className="cursor-pointer transition-transform duration-75 active:scale-95 active:bg-brand-soft inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1150px] border-collapse" data-testid="mv-table">
@@ -132,7 +132,7 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
             <CardHeader title="Inventory Order" action={
               <div className="flex flex-wrap items-center gap-2">
                 <SkuSearch value={iq} param="iq" testId="io-search" placeholder="Search Or Choose SKU / Product" options={plan.map((x) => ({ sku: x.sku, label: `${x.product} ${x.variation}`.trim() }))} keep={{ ...keep, iq: undefined, ipage: undefined }} />
-                <a href={href("/inventory/stock-movement/order-export", { iq: iq || undefined })} data-testid="io-export" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
+                <a href={href("/inventory/stock-movement/order-export", { iq: iq || undefined })} data-testid="io-export" className="cursor-pointer transition-transform duration-75 active:scale-95 active:bg-brand-soft inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2"><Download className="size-4" />Export</a>
               </div>} />
             <p className="px-5 pb-3 text-[13px] text-ink-3" data-testid="io-note">As at today. Ordered when stock lasts under 60 days; it arrives in 45 days and covers 60 more days (75 days of stock in total). Inventory In Transit is counted.{planAll.noFormat > 0 ? ` ${planAll.noFormat} SKU${planAll.noFormat > 1 ? "s are" : " is"} missing from the Inventory Order Format.` : ""}</p>
             <div className="grid grid-cols-2 gap-3 px-5 pb-4 sm:grid-cols-4" data-testid="io-totals">
