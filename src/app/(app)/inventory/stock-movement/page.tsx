@@ -39,7 +39,9 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
   const mq = (one(sp.mq) ?? "").trim();
   const moves = filterMoves(await movementRows(from, to, today), mq, alts);
   const msize = sizeFrom(sp, 20, "msize");
-  const mg = pageOf(moves, Number(one(sp.mpage)) || 1, msize);
+  // "All" on a very long list would be tens of thousands of rows in the browser: show it in pages of 2,000 (the export has everything).
+  const mcap = msize === "all" && moves.length > 2000;
+  const mg = pageOf(moves, Number(one(sp.mpage)) || 1, mcap ? 2000 : msize);
   const iq = (one(sp.iq) ?? "").trim();
   const planAll = await orderPlan(today); const plan = planAll.rows; // as at today: the calendar does not change it
   const ilist = filterOrder(plan, iq, alts);
@@ -123,7 +125,8 @@ export default async function StockMovementPage({ searchParams }: PageProps<"/in
                 </tbody>
               </table>
             </div>
-            <Pagination page={mg.page} pages={mg.pages} total={moves.length} pageSize={mg.pageSize} size={msize} hrefFor={(p) => href("/inventory/stock-movement", { ...keep, mpage: p })} sizeHrefFor={(z) => href("/inventory/stock-movement", { ...keep, msize: String(z), mpage: undefined })} />
+            {mcap && <p className="px-4 pt-2 text-[12px] text-ink-3" data-testid="mv-cap">Showing 2,000 rows per page. The Export button has every row.</p>}
+            <Pagination page={mg.page} pages={mg.pages} total={moves.length} pageSize={mg.pageSize} size={mcap ? 2000 : msize} hrefFor={(p) => href("/inventory/stock-movement", { ...keep, mpage: p })} sizeHrefFor={(z) => href("/inventory/stock-movement", { ...keep, msize: String(z), mpage: undefined })} />
           </Card>
           <Card>
             <CardHeader title="Inventory Order" action={
